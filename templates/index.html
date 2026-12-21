@@ -3,9 +3,13 @@
 {% block title %}Home | Event Photos{% endblock %}
 
 {% block content %}
-<h1>Event Photos</h1>
+<h1>GrabPic</h1>
 <p class="subtitle">Create an event, then collect all its photos in one place.</p>
 
+{% if not request.state.user %}
+<a class="btn" href="{{ url_for('register_page') }}">Create account</a>
+<a class="btn btn-outline" href="{{ url_for('login_page') }}">Sign in</a>
+{% else %}
 <div class="home-cards">
     <a class="home-card" href="{{ url_for('my_events') }}">
         <h2>My Events</h2>
@@ -44,4 +48,5 @@
     .home-card h2 { margin: 0 0 8px; font-size: 1.4rem; color: var(--primary); }
     .home-card p { margin: 0; color: var(--muted); }
 </style>
+{% endif %}
 {% endblock %}

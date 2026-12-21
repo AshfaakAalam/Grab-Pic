@@ -2,39 +2,37 @@ from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Path
+from fastapi import Depends, HTTPException, Path, Request
 from qdrant_client import QdrantClient
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.auth import COOKIE_NAME, token_hash
 from app.core.config import Settings, get_settings
 from app.db.database import SessionLocal, get_db
-from app.db.models import Event, User
+from app.db.models import Event, LoginSession, User
 from app.services.face_recognition import EMBEDDING_DIM, FaceAnalyzer
 from app.services.storage import LocalStorage
 from app.services.vector_store import VectorStore
 
 
-def get_current_user(
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-) -> User:
-    """Placeholder until authentication exists.
+def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    token = request.cookies.get(COOKIE_NAME)
+    user = None
+    if token:
+        user = db.scalar(
+            select(User).join(LoginSession).where(
+                LoginSession.token_hash == token_hash(token),
+                LoginSession.expires_at > func.now(),
+            )
+        )
+    request.state.user = user
+    return user
 
-    Returns the single default user (creating it on first use). When login is
-    added later, only this function changes; every route already depends on it.
-    """
-    email = settings.default_user_email.strip().lower()
-    user = db.scalar(select(User).where(User.email == email))
+
+def get_current_user(user: User | None = Depends(optional_user)) -> User:
     if user is None:
-        user = User(email=email)
-        db.add(user)
-        try:
-            db.commit()
-        except IntegrityError:  # another request created it first
-            db.rollback()
-            user = db.scalar(select(User).where(User.email == email))
+        raise HTTPException(401, "Please sign in.")
     return user
 
 

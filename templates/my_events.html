@@ -4,7 +4,7 @@
 
 {% block content %}
 <h1>My Events</h1>
-<p class="subtitle">Open an event to upload photos or see its gallery.</p>
+<p class="subtitle">Signed in as <strong style="overflow-wrap: anywhere;">{{ request.state.user.email }}</strong></p>
 
 {% if events %}
     <ul class="event-list">

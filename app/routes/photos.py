@@ -1,15 +1,17 @@
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Path, Query, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.templating import templates
 from app.db.database import get_db
-from app.db.models import Event, Photo
+from app.db.models import Event, Photo, User
 from app.dependencies import (
+    get_current_user,
     get_event_or_404,
     get_face_analyzer,
     get_session_factory,
@@ -142,3 +144,19 @@ def upload_photos(
         errors=errors or ["Choose at least one photo to upload."],
         status_code=400,
     )
+
+
+@router.get("/photos/{photo_id}")
+def event_photo(
+    photo_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: LocalStorage = Depends(get_storage),
+):
+    photo = db.scalar(select(Photo).join(Event).where(Photo.id == photo_id, Event.user_id == user.id))
+    if photo is None:
+        raise HTTPException(404, "Photo not found.")
+    path = storage.full_path(photo.storage_key)
+    if not path.is_file():
+        raise HTTPException(404, "Photo not found.")
+    return FileResponse(path, media_type=photo.content_type)

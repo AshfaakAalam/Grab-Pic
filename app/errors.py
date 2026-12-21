@@ -6,7 +6,7 @@ from fastapi.exception_handlers import (
     request_validation_exception_handler,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -34,6 +34,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException):
         if _wants_html(request):
+            if exc.status_code == 401:
+                return RedirectResponse(request.url_for("login_page"), status_code=303)
             return _error_page(request, exc.status_code, str(exc.detail))
         return await http_exception_handler(request, exc)
 
