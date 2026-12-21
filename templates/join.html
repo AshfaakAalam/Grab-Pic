@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set inviting = true %}
+{% block title %}Join an event · GrabPic{% endblock %}
+{% block content %}
+<section class="page narrow">
+    <div class="panel">
+        <span class="stamp color-2">{{ icon('people',30) }}</span>
+        {% if opening %}
+            <h1 id="opening">Opening invitation…</h1>
+            <p id="missing-link" hidden>Ask the event owner for the full invitation link.</p>
+            <noscript>Enable JavaScript and open your invitation again.</noscript>
+            <form method="post" id="prepare" action="/join"><input type="hidden" name="token"></form>
+        {% else %}
+            <p class="kicker">You’re invited to</p>
+            <h1>{{ event.name }}</h1>
+            <p class="subtitle">Join to view and download the event photos, find yourself with a selfie and add your own shots. Everyone in this album can see your uploads.</p>
+            {% if user %}
+                <p class="identity">Joining as <strong>{{ user.email }}</strong></p>
+                <form method="post" action="/join/confirm">
+                    <input type="hidden" name="event_id" value="{{ event.id }}">
+                    <button class="btn">Join event {{ icon('arrow') }}</button>
+                </form>
+            {% else %}
+                <div class="actions"><a class="btn" href="/auth/login?invite=1">Sign in to join</a>
+                    <a class="btn outline" href="/auth/register?invite=1">Create account</a></div>
+            {% endif %}
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

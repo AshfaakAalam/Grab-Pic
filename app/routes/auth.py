@@ -63,7 +63,13 @@ def start_session(request: Request, db: Session, user_id: int):
         expires_at=datetime.now(timezone.utc) + SESSION_LIFETIME,
     ))
     db.commit()
-    response = RedirectResponse(request.url_for("my_events"), status_code=303)
+    # Only return to our fixed confirmation page, never to an arbitrary URL.
+    target = "my_events"
+    if request.query_params.get("invite") == "1":
+        target = "confirm_invite"
+    elif request.query_params.get("create") == "1":
+        target = "create_event"
+    response = RedirectResponse(request.url_for(target), status_code=303)
     response.set_cookie(
         COOKIE_NAME, token, max_age=int(SESSION_LIFETIME.total_seconds()),
         httponly=True, secure=secure_cookie(request), samesite="lax",

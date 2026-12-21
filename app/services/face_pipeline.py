@@ -39,7 +39,7 @@ def index_photos(
         for photo_id in photo_ids:
             try:
                 with session_factory() as db:
-                    photo = db.get(Photo, photo_id)
+                    photo = db.get(Photo, photo_id, with_for_update=True)
                     if photo is None or photo.face_status == FACE_DONE:
                         continue
                     _index_one(db, photo, storage, analyzer, store)
@@ -91,7 +91,7 @@ def _index_one(
 def _mark_failed(session_factory: Callable[[], Session], photo_id: int) -> None:
     try:
         with session_factory() as db:
-            photo = db.get(Photo, photo_id)
+            photo = db.get(Photo, photo_id, with_for_update=True)
             if photo is not None:
                 photo.face_status = FACE_FAILED
                 db.commit()

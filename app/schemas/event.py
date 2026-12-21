@@ -23,6 +23,8 @@ class EventResponse(BaseModel):
     name: str
     created_at: datetime
     photo_count: int = 0
+    cover_id: int | None = None
+    is_owner: bool
 
 
 class EventDetailResponse(BaseModel):

@@ -1,81 +1,38 @@
 {% extends "base.html" %}
-
-{% block title %}Find My Photos | {{ event.name }}{% endblock %}
-
+{% from 'gallery.html' import tile, viewer, picker %}
+{% block title %}Find my photos · {{ event.name }} · GrabPic{% endblock %}
 {% block content %}
-<h1>Find Your Photos</h1>
-<p class="subtitle">Event: {{ event.name }}</p>
-
-{% if not_ready %}
-    <div class="panel" style="max-width: 520px; margin-bottom: 20px;">
-        <p style="margin-top: 0;">
-            {{ not_ready }} photo{{ '' if not_ready == 1 else 's' }} in this event
-            {{ 'has' if not_ready == 1 else 'have' }}n't been scanned for faces yet,
-            so results may be incomplete.
-        </p>
-        <form method="POST" action="{{ url_for('reindex_faces', event_id=event.id) }}">
-            <button type="submit" class="btn btn-outline">Scan remaining photos</button>
+<section class="page">
+    <a class="back" href="/upload/{{ event.id }}">{{ icon('back',17) }} {{ event.name }}</a>
+    <div class="panel search">
+        <div>
+            <h1>Find my photos</h1>
+            <p>Choose a clear selfie with just your face. We’ll look for matches in this event.</p>
+            <small>{{ icon('lock',16) }} Your selfie isn’t saved to the album or search index.</small>
+        </div>
+        <form action="/events/{{ event.id }}/find-me" method="post" enctype="multipart/form-data" data-busy="Searching…">
+            {{ picker('reference', max_mb) }}
+            <button class="btn" type="submit">{{ icon('face') }} Find my photos</button>
         </form>
     </div>
-{% endif %}
-
-<div class="panel" style="max-width: 520px;">
-    <form method="POST" action="{{ url_for('find_me', event_id=event.id) }}" enctype="multipart/form-data">
-        <div class="field">
-            <label for="reference">Upload a photo containing your face</label>
-            <input type="file" id="reference" name="reference" accept="image/*" required>
-        </div>
-        <button type="submit" class="btn">Find My Photos</button>
-    </form>
-    <p class="subtitle" style="margin: 14px 0 0; font-size: 0.9rem;">
-        Only one face should be visible. Your photo is analysed in memory and is not saved.
-    </p>
-</div>
-
-{% if results is not none %}
-    <h2 style="margin-top: 40px;">
-        Found {{ results | length }} matching photo{{ '' if results | length == 1 else 's' }}
-    </h2>
-
-    {% if results %}
-        <div class="gallery">
-            {% for match in results %}
-                <figure>
-                    <a href="{{ url_for('event_photo', photo_id=match.photo.id) }}" target="_blank">
-                        <img src="{{ url_for('event_photo', photo_id=match.photo.id) }}"
-                             alt="{{ match.photo.original_filename }}">
-                    </a>
-                    {% if show_scores %}
-                        <figcaption>similarity {{ '%.2f' % match.score }}</figcaption>
-                    {% endif %}
-                </figure>
-            {% endfor %}
-        </div>
-    {% else %}
-        <p class="subtitle">No photos with your face were found in this event.</p>
+    {% if not_ready %}
+    <div class="notice">
+        <span>{{ not_ready }} photo{{ 's are' if not_ready != 1 else ' is' }} still waiting for face scanning.</span>
+        {% if is_owner %}
+        <form method="post" action="/events/{{ event.id }}/reindex-faces">
+            <button class="plain">Retry scan</button>
+        </form>
+        {% endif %}
+    </div>
     {% endif %}
-{% endif %}
-
-<p style="margin-top: 32px;">
-    <a href="{{ url_for('upload_photo', event_id=event.id) }}">&larr; Back to event</a>
-</p>
-
-<style>
-    .gallery {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: 12px;
-    }
-    .gallery figure { margin: 0; }
-    .gallery img {
-        width: 100%;
-        height: 180px;
-        object-fit: cover;
-        display: block;
-        border-radius: 10px;
-        border: 1px solid var(--line);
-        background: #fff;
-    }
-    .gallery figcaption { color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
-</style>
+    {% if results is not none %}
+        <h2 class="results" id="results">{{ results|length }} possible match{{ 'es' if results|length != 1 else '' }}</h2>
+        {% if results %}
+            <div class="gallery">
+            {% for match in results %}{{ tile(match.photo, score=match.score if show_scores else none) }}{% endfor %}
+            </div>
+            {{ viewer() }}
+        {% else %}<p>Try a different selfie with even lighting, or check back after scanning finishes.</p>{% endif %}
+    {% endif %}
+</section>
 {% endblock %}

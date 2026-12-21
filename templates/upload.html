@@ -1,55 +1,54 @@
 {% extends "base.html" %}
-
-{% block title %}{{ event.name }} | Event Photos{% endblock %}
-
+{% from 'gallery.html' import tile, viewer, picker %}
+{% block title %}{{ event.name }} · GrabPic{% endblock %}
 {% block content %}
-<h1>Event: {{ event.name }}</h1>
-<p class="subtitle">Choose one or more photos (PNG, JPG, GIF or WEBP) and upload them.</p>
-
-<p>
-    <a class="btn btn-outline" href="{{ url_for('find_me', event_id=event.id) }}">Find My Photos</a>
-</p>
-
-<div class="panel" style="max-width: 520px;">
-    <form method="POST" action="{{ url_for('upload_photo', event_id=event.id) }}" enctype="multipart/form-data">
-        <div class="field">
-            <label for="photos">Choose photos</label>
-            <input type="file" id="photos" name="photos" accept="image/*" multiple required>
+<section class="page">
+    <a class="back" href="/my-events">{{ icon('back',17) }} My events</a>
+    <header class="page-head">
+        <div><h1>{{ event.name }}</h1>
+            <p>{{ event.created_at.strftime('%b %d, %Y') }} · {{ 'Owner' if is_owner else 'Member' }}</p>
         </div>
-
-        <button type="submit" class="btn">Upload</button>
-    </form>
-</div>
-
-<h2 style="margin-top: 40px;">Gallery</h2>
-
-{% if event.photos %}
-    <div class="gallery">
-        {% for photo in event.photos %}
-            <a href="{{ url_for('event_photo', photo_id=photo.id) }}" target="_blank">
-                <img src="{{ url_for('event_photo', photo_id=photo.id) }}" alt="{{ photo.original_filename }}">
-            </a>
-        {% endfor %}
-    </div>
-{% else %}
-    <p class="subtitle">No photos yet. Upload the first one above.</p>
-{% endif %}
-
-<style>
-    .gallery {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: 12px;
-    }
-
-    .gallery img {
-        width: 100%;
-        height: 180px;
-        object-fit: cover;
-        display: block;
-        border-radius: 10px;
-        border: 1px solid var(--line);
-        background: #fff;
-    }
-</style>
+        <div class="actions">
+            {% if is_owner %}<a class="btn outline" href="/events/{{ event.id }}/invite">{{ icon('invite') }} Invite people</a>{% endif %}
+            <a class="btn outline" href="/events/{{ event.id }}/find-me">{{ icon('face') }} Find my photos</a>
+            <button type="button" class="btn" data-open="uploader">{{ icon('upload') }} Upload photos</button>
+        </div>
+    </header>
+    <dialog id="uploader" class="panel" aria-labelledby="upload-title">
+        <button type="button" class="close" data-close aria-label="Close">{{ icon('close') }}</button>
+        <h2 id="upload-title">Upload photos</h2>
+        <p>Everyone in this event can see and download these photos.</p>
+        <form method="post" action="/upload/{{ event.id }}" enctype="multipart/form-data" data-busy="Uploading…">
+            {{ picker('photos', max_mb, true) }}
+            <button type="submit" class="btn">{{ icon('upload') }} Upload</button>
+        </form>
+    </dialog>
+    {% if event.photos %}
+        <div class="toolbar">
+            <div class="tabs">
+                <button type="button" data-filter="all" aria-pressed="true">All photos <span>{{ event.photos|length }}</span></button>
+                <button type="button" data-filter="mine" aria-pressed="false">My uploads <span>{{ event.photos|selectattr('uploaded_by_id','equalto',user.id)|list|length }}</span></button>
+            </div>
+            {% if is_owner %}<button type="button" class="plain" id="select">{{ icon('select',18) }} Select</button>{% endif %}
+        </div>
+        {% if is_owner %}
+        <form action="/events/{{ event.id }}/photos/delete" method="post" id="delete-form" hidden
+              data-confirm="Permanently delete the selected photos for everyone? This cannot be undone.">
+            <span id="selection" role="status">0 selected</span>
+            <button type="button" class="plain" id="select-all">Select all</button>
+            <button class="btn destructive compact" type="submit" disabled>{{ icon('bin',17) }} Delete</button>
+        </form>
+        {% endif %}
+        <div id="empty-filter" class="empty" hidden><h2>No uploads yet</h2><p>Photos you add will appear here.</p></div>
+        <div class="gallery">
+            {% for photo in event.photos|reverse %}{{ tile(photo, is_owner, photo.uploaded_by_id == user.id) }}{% endfor %}
+        </div>
+        {{ viewer() }}
+    {% else %}
+        <div class="empty"><span class="stamp color-1">{{ icon('image',32) }}</span>
+            <h2>Add the first photos</h2><p>Start the album with a few favorites from this event.</p>
+            <button type="button" class="btn" data-open="uploader">{{ icon('plus') }} Choose photos</button>
+        </div>
+    {% endif %}
+</section>
 {% endblock %}

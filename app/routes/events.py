@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import Event, Photo, User
-from app.dependencies import get_current_user, optional_user
+from app.dependencies import event_access, get_current_user, optional_user
 from app.schemas.event import EventCreate, EventResponse
 
 router = APIRouter()
@@ -28,9 +28,9 @@ def my_events(
 ):
     # One query for events + photo counts (avoids one query per event).
     rows = db.execute(
-        select(Event, func.count(Photo.id))
+        select(Event, func.count(Photo.id), func.max(Photo.id))
         .outerjoin(Photo, Photo.event_id == Event.id)
-        .where(Event.user_id == user.id)
+        .where(event_access(user.id))
         .group_by(Event.id)
         .order_by(Event.id.desc())
     ).all()
@@ -41,8 +41,10 @@ def my_events(
             name=event.name,
             created_at=event.created_at,
             photo_count=photo_count,
+            cover_id=cover_id,
+            is_owner=event.user_id == user.id,
         )
-        for event, photo_count in rows
+        for event, photo_count, cover_id in rows
     ]
     return templates.TemplateResponse(request, "my_events.html", {"events": events})
 

@@ -1,9 +1,12 @@
 {% extends "account_base.html" %}
 {% set heading = "Create account" if registering else "Sign in" %}
 
+{% set inviting = request.query_params.get('invite') == '1' %}
+{% set creating = request.query_params.get('create') == '1' %}
+{% set flow = '?invite=1' if inviting else ('?create=1' if creating else '') %}
 {% block account_content %}
     <h1 id="heading">{{ heading }}</h1>
-    <p class="subtitle">{{ "Start collecting your event photos." if registering else "Open your events and photo galleries." }}</p>
+    <p class="subtitle">{{ "Continue to your invitation." if inviting else "Continue to create your event." if creating else "Start collecting your event photos." if registering else "Open your events and photo galleries." }}</p>
     {% if error %}<div role="alert" class="message error">{{ error }}</div>{% endif %}
     <form method="post">
         <div class="field">
@@ -24,9 +27,9 @@
     </form>
     <p class="switch">
         {% if registering %}
-            Already have an account? <a href="{{ url_for('login_page') }}">Sign in</a>
+            Already have an account? <a href="{{ url_for('login_page') }}{{ flow }}">Sign in</a>
         {% else %}
-            New to GrabPic? <a href="{{ url_for('register_page') }}">Create account</a>
+            New to GrabPic? <a href="{{ url_for('register_page') }}{{ flow }}">Create account</a>
         {% endif %}
     </p>
 {% endblock %}

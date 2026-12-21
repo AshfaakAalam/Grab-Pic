@@ -11,6 +11,7 @@ from app.db.models import FACE_DONE, Event
 from app.dependencies import (
     get_event_or_404,
     get_face_analyzer,
+    get_owned_event,
     get_session_factory,
     get_storage,
     get_vector_store,
@@ -41,6 +42,8 @@ def _render(
         "find_me.html",
         {
             "event": EventDetailResponse.model_validate(event),
+            "is_owner": event.user_id == request.state.user.id,
+            "max_mb": settings.max_upload_size_mb,
             "not_ready": sum(1 for p in event.photos if p.face_status != FACE_DONE),
             "results": results,  # None = nothing searched yet
             "show_scores": settings.show_match_scores,
@@ -114,7 +117,7 @@ def find_me(
 def reindex_faces(
     request: Request,
     background_tasks: BackgroundTasks,
-    event: Event = Depends(get_event_or_404),
+    event: Event = Depends(get_owned_event),
     session_factory=Depends(get_session_factory),
     storage: LocalStorage = Depends(get_storage),
     analyzer: FaceAnalyzer = Depends(get_face_analyzer),
