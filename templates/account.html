@@ -1,9 +1,7 @@
-{% extends "base.html" %}
+{% extends "account_base.html" %}
 {% set heading = "Create account" if registering else "Sign in" %}
-{% block title %}{{ heading }} | GrabPic{% endblock %}
 
-{% block content %}
-<section class="panel account" aria-labelledby="heading">
+{% block account_content %}
     <h1 id="heading">{{ heading }}</h1>
     <p class="subtitle">{{ "Start collecting your event photos." if registering else "Open your events and photo galleries." }}</p>
     {% if error %}<div role="alert" class="message error">{{ error }}</div>{% endif %}
@@ -13,11 +11,14 @@
             <input id="email" type="email" name="email" maxlength="320" autocomplete="username" required>
         </div>
         <div class="field">
-            <label for="password">Password</label>
+            <div class="password-row">
+                <label for="password">Password</label>
+                {% if not registering %}<a href="{{ url_for('forgot_password') }}">Forgot password?</a>{% endif %}
+            </div>
             <input id="password" type="password" name="password" required
-                   {% if registering %}minlength="12" aria-describedby="hint" autocomplete="new-password"
+                   {% if registering %}minlength="8" maxlength="12" aria-describedby="hint" autocomplete="new-password"
                    {% else %}autocomplete="current-password"{% endif %}>
-            {% if registering %}<small id="hint">Use 12 to 128 characters.</small>{% endif %}
+            {% if registering %}<small id="hint">Use 8 to 12 characters.</small>{% endif %}
         </div>
         <button class="btn" type="submit">{{ heading }}</button>
     </form>
@@ -28,11 +29,4 @@
             New to GrabPic? <a href="{{ url_for('register_page') }}">Create account</a>
         {% endif %}
     </p>
-</section>
-<style>
-    .account { margin: 4vh auto 0; max-width: 440px; padding: clamp(20px, 5vw, 36px); }
-    .account .btn { width: 100%; padding: 13px; }
-    .account small { display: block; margin-top: 6px; color: var(--muted); }
-    .account .switch { margin: 24px 0 0; text-align: center; }
-</style>
 {% endblock %}

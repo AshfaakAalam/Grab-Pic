@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -23,6 +24,23 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 10
 
     session_cookie_secure: bool = False  # Set true behind HTTPS-only proxies.
+
+    # Reset links must use a trusted origin, never the incoming Host header.
+    app_base_url: HttpUrl = HttpUrl("http://127.0.0.1:8000")
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from: str = ""
+
+    @field_validator("app_base_url")
+    @classmethod
+    def validate_origin(cls, url: HttpUrl) -> HttpUrl:
+        if url.username or url.password or url.query or url.fragment or url.path != "/":
+            raise ValueError("APP_BASE_URL must be an origin, e.g. https://photos.example.com")
+        if url.scheme != "https" and url.host not in {"localhost", "127.0.0.1", "[::1]"}:
+            raise ValueError("APP_BASE_URL requires HTTPS outside localhost")
+        return url
 
     # --- Vector database (Qdrant) ---
     # QDRANT_URL set  -> talk to a Qdrant server (e.g. Docker).

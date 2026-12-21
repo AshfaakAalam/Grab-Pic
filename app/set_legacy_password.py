@@ -13,7 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("email", help="Email of the old placeholder account")
     args = parser.parse_args()
-    password = getpass("New password (12 to 128 characters): ")
+    password = getpass("New password (8 to 12 characters): ")
     try:
         validate_password(password)
     except ValueError as exc:

@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import COOKIE_NAME, token_hash
+from app.core.auth import COOKIE_NAME, password_hasher, token_hash
+from app.core.config import Settings, get_settings
 from app.db.database import engine, get_db
 from app.db.models import LoginSession, Photo, User
 from app.dependencies import get_storage
@@ -34,7 +35,7 @@ class AuthTests(unittest.TestCase):
         self.addCleanup(app.dependency_overrides.pop, get_storage)
         self.addCleanup(app.dependency_overrides.pop, get_db)
         self.client = self.browser()
-        self.credentials = {"email": f"{uuid4()}@example.org", "password": "A test passphrase!"}
+        self.credentials = {"email": f"{uuid4()}@example.org", "password": "Test123!"}
 
     def browser(self):
         origin = "https://testserver"
@@ -70,8 +71,8 @@ class AuthTests(unittest.TestCase):
         self.assertIn(user.email, self.client.get("/my-events").text)
 
     def test_duplicate_and_invalid_registration(self):
-        for fields in ({"email": "broken"}, {"password": "short"}, {"password": " " * 12},
-                       {"password": "a" * 129}):
+        for fields in ({"email": "broken"}, {"password": "a" * 7}, {"password": " " * 12},
+                       {"password": "a" * 13}):
             result = self.client.post("/auth/register", data=self.credentials | fields)
             self.assertEqual(result.status_code, 400)
         self.register()
@@ -141,3 +142,123 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(other.get(path).status_code, 404)
         for path in (gallery, search, f"/events/{event_id}/reindex-faces"):
             self.assertEqual(other.post(path).status_code, 404)
+
+    def configure_mail(self, host="smtp.example.org"):
+        settings = Settings(
+            database_url="postgresql+psycopg:///unused", app_base_url="https://photos.example.org",
+            smtp_host=host, smtp_port=587, smtp_from="grabpic@example.org",
+            smtp_username="", smtp_password="", _env_file=None,
+        )
+        app.dependency_overrides[get_settings] = lambda: settings
+        self.addCleanup(app.dependency_overrides.pop, get_settings)
+
+    def request_link(self, client):
+        with patch("app.routes.recovery.send_reset_email") as send:
+            response = client.post("/auth/forgot-password", data={"email": self.credentials["email"]})
+            self.assertEqual(response.status_code, 200)
+            send.assert_called_once()
+            token = send.call_args.args[2]
+            self.assertNotIn(token, response.text)
+            return token
+
+    def test_reset_changes_password_once_and_revokes_all_sessions(self):
+        self.configure_mail()
+        self.register()
+        second = self.browser()
+        self.assertEqual(second.post("/auth/login", data=self.credentials).status_code, 303)
+        guest = self.browser()
+        self.assertIn("Forgot password?", guest.get("/auth/login").text)
+        token = self.request_link(guest)
+        user = self.db.scalar(select(User).where(User.email == self.credentials["email"]))
+        self.assertEqual(user.reset_token_hash, token_hash(token))
+        fields = {"token": token, "password": "NewTest1234!", "confirm_password": "different"}
+        path = "/auth/reset-password"
+        self.assertEqual(guest.post(path, data=fields).status_code, 400)
+        self.assertEqual(guest.post(path, data=fields | {"password": "a" * 7}).status_code, 400)
+        fields["confirm_password"] = fields["password"]
+        self.assertEqual(guest.post(path, data=fields, headers={"Origin": "https://other.org"}).status_code, 403)
+        self.assertEqual(self.client.get("/my-events").status_code, 200)
+        response = guest.post(path, data=fields)
+        self.assertEqual(response.status_code, 303)
+        self.assertTrue(response.headers["location"].endswith("/auth/reset-complete"))
+        self.assertIsNone(user.reset_token_hash)
+        for client in (second, self.client, guest):
+            self.assertEqual(client.get("/my-events").status_code, 401)
+        self.assertEqual(guest.post(path, data=fields).status_code, 400)
+        self.assertEqual(guest.post("/auth/login", data=self.credentials).status_code, 401)
+        updated = self.credentials | {"password": fields["password"]}
+        self.assertEqual(guest.post("/auth/login", data=updated).status_code, 303)
+
+    @patch("app.routes.recovery.send_reset_email")
+    def test_reset_generic_response_and_cooldown(self, send):
+        self.configure_mail()
+        self.register()
+        guest = self.browser()
+        locked = f"{uuid4()}@example.org"
+        self.db.add(User(email=locked))
+        self.db.commit()
+        responses = []
+        for address in (locked, f"{uuid4()}@example.org", self.credentials["email"].upper(),
+                        self.credentials["email"]):
+            response = guest.post("/auth/forgot-password", data={"email": address})
+            self.assertEqual(response.status_code, 200)
+            responses.append(response.text)
+        self.assertEqual(len(set(responses)), 1)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[1], self.credentials["email"])
+
+    def test_reset_rejects_replaced_expired_and_invalid_tokens(self):
+        self.configure_mail()
+        self.register()
+        guest = self.browser()
+        first = self.request_link(guest)
+        user = self.db.scalar(select(User).where(User.email == self.credentials["email"]))
+        user.reset_requested_at = datetime.now(timezone.utc) - timedelta(minutes=2)
+        self.db.commit()
+        second = self.request_link(guest)
+        self.assertNotEqual(first, second)
+        for token in (first, "invalid", "", second):
+            if token == second:
+                user.reset_requested_at = datetime.now(timezone.utc) - timedelta(minutes=31)
+                self.db.commit()
+            data = {"token": token, "password": "NewTest1234!", "confirm_password": "NewTest1234!"}
+            response = guest.post("/auth/reset-password", data=data)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("Link unavailable", response.text)
+        self.assertEqual(self.client.get("/my-events").status_code, 200)
+
+    def test_reset_requires_mail_configuration(self):
+        self.configure_mail(host="")
+        result = self.client.post("/auth/forgot-password", data={"email": self.credentials["email"]})
+        self.assertEqual(result.status_code, 503)
+        self.assertIn("unavailable", result.text)
+
+    @patch("app.services.reset_email.smtplib.SMTP")
+    def test_reset_email_uses_configured_origin_and_tls(self, smtp):
+        self.configure_mail()
+        self.register()
+        response = self.browser().post("/auth/forgot-password", data={"email": self.credentials["email"]})
+        self.assertEqual(response.status_code, 200)
+        client = smtp.return_value
+        client.starttls.assert_called_once()
+        message = client.send_message.call_args.args[0]
+        self.assertEqual(str(message["To"]), self.credentials["email"])
+        self.assertIn("https://photos.example.org/auth/reset-password#", message.get_content())
+        self.assertNotIn("testserver", message.get_content())
+
+    @patch("app.services.reset_email.smtplib.SMTP", side_effect=OSError("private error data"))
+    def test_reset_delivery_failure_logs_no_address_or_exception_text(self, smtp):
+        self.configure_mail()
+        self.register()
+        with self.assertLogs("app.services.reset_email", level="ERROR") as logs:
+            result = self.browser().post("/auth/forgot-password", data={"email": self.credentials["email"]})
+        self.assertEqual(result.status_code, 200)
+        self.assertNotIn("private error data", str(logs.output))
+        self.assertNotIn(self.credentials["email"], str(logs.output))
+        self.assertIn("Check your email", result.text)
+
+    def test_existing_long_password_still_works(self):
+        credentials = self.credentials | {"password": "Existing long password"}
+        self.db.add(User(email=credentials["email"], password_hash=password_hasher.hash(credentials["password"])))
+        self.db.commit()
+        self.assertEqual(self.client.post("/auth/login", data=credentials).status_code, 303)

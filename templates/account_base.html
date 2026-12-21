@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} | GrabPic{% endblock %}
+
+{% block content %}
+<section class="panel account" aria-labelledby="heading">
+    {% block account_content %}{% endblock %}
+</section>
+<style>
+    .account { margin: 4vh auto 0; max-width: 440px; padding: clamp(20px, 5vw, 36px); }
+    .account .btn { width: 100%; padding: 13px; }
+    .account small { display: block; margin-top: 6px; color: var(--muted); }
+    .account .switch { margin: 24px 0 0; text-align: center; }
+    .password-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+    .password-row a { font-size: .94rem; }
+    .account a.btn { text-align: center; }
+</style>
+{% endblock %}

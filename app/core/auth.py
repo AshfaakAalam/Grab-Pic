@@ -24,5 +24,5 @@ def token_hash(token: str) -> str:
 
 
 def validate_password(password: str) -> None:
-    if not 12 <= len(password) <= 128 or not password.strip():
-        raise ValueError("Use 12 to 128 characters, including at least one non-space character.")
+    if not 8 <= len(password) <= 12 or not password.strip():
+        raise ValueError("Use 8 to 12 characters, including at least one non-space character.")

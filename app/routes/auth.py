@@ -114,7 +114,9 @@ def login(
         address = normalized_email(email)
     except EmailNotValidError:
         address = None
-    user = db.scalar(select(User).where(User.email == address)) if address else None
+    # Serialize login with password changes so an old password cannot issue
+    # a session immediately after a reset has revoked existing sessions.
+    user = db.scalar(select(User).where(User.email == address).with_for_update()) if address else None
     encoded = user.password_hash if user else None
     if len(password) > 128 or not password_matches(encoded, password) or user is None:
         return account_form(request, False, "Invalid email or password.", 401)

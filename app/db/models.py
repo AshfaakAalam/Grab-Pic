@@ -54,6 +54,9 @@ class User(TimestampMixin, Base):
     # Legacy demo accounts stay locked until explicitly migrated by an administrator.
     password_hash: Mapped[str | None] = mapped_column(String(255))
 
+    reset_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     events: Mapped[list["Event"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",

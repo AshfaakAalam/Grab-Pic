@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 
 from app.errors import register_exception_handlers
-from app.routes import auth, events, face_search, photos
+from app.routes import auth, events, face_search, photos, recovery
 
 app = FastAPI(title="Event Photo App")
 
@@ -28,6 +28,7 @@ async def protect_browser_requests(request: Request, call_next):
 
 
 app.include_router(auth.router)
+app.include_router(recovery.router)
 app.include_router(events.router)
 app.include_router(photos.router)
 app.include_router(face_search.router)
