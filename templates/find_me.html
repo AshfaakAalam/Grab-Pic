@@ -41,8 +41,8 @@
         <div class="gallery">
             {% for match in results %}
                 <figure>
-                    <a href="{{ url_for('static', path='uploads/' ~ match.photo.storage_key) }}" target="_blank">
-                        <img src="{{ url_for('static', path='uploads/' ~ match.photo.storage_key) }}"
+                    <a href="{{ url_for('event_photo', photo_id=match.photo.id) }}" target="_blank">
+                        <img src="{{ url_for('event_photo', photo_id=match.photo.id) }}"
                              alt="{{ match.photo.original_filename }}">
                     </a>
                     {% if show_scores %}

@@ -26,8 +26,8 @@
 {% if event.photos %}
     <div class="gallery">
         {% for photo in event.photos %}
-            <a href="{{ url_for('static', path='uploads/' ~ photo.storage_key) }}" target="_blank">
-                <img src="{{ url_for('static', path='uploads/' ~ photo.storage_key) }}" alt="{{ photo.original_filename }}">
+            <a href="{{ url_for('event_photo', photo_id=photo.id) }}" target="_blank">
+                <img src="{{ url_for('event_photo', photo_id=photo.id) }}" alt="{{ photo.original_filename }}">
             </a>
         {% endfor %}
     </div>

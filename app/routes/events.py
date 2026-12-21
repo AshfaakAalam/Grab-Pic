@@ -9,14 +9,14 @@ from sqlalchemy.orm import Session
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import Event, Photo, User
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, optional_user
 from app.schemas.event import EventCreate, EventResponse
 
 router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse, name="home")
-def home(request: Request):
+def home(request: Request, user: User | None = Depends(optional_user)):
     return templates.TemplateResponse(request, "index.html")
 
 
@@ -48,7 +48,7 @@ def my_events(
 
 
 @router.get("/create-event", response_class=HTMLResponse, name="create_event")
-def create_event_page(request: Request):
+def create_event_page(request: Request, user: User = Depends(get_current_user)):
     return templates.TemplateResponse(request, "event.html")
 
 

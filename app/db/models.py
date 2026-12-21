@@ -51,6 +51,9 @@ class User(TimestampMixin, Base):
     # unique=True creates a unique index, so no separate index is needed.
     email: Mapped[str] = mapped_column(String(320), unique=True)
 
+    # Legacy demo accounts stay locked until explicitly migrated by an administrator.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+
     events: Mapped[list["Event"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
@@ -129,3 +132,26 @@ class PhotoFace(Base):
     )
 
     photo: Mapped["Photo"] = relationship(back_populates="faces")
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class EventMember(Base):
+    __tablename__ = "event_members"
+
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
+class EventInvite(Base):
+    __tablename__ = "event_invites"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

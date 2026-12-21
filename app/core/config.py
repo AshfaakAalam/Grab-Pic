@@ -22,8 +22,7 @@ class Settings(BaseSettings):
     upload_dir: Path = BASE_DIR / "static" / "uploads"
     max_upload_size_mb: int = 10
 
-    # Stand-in for the logged-in user until authentication exists.
-    default_user_email: str = "demo@example.com"
+    session_cookie_secure: bool = False  # Set true behind HTTPS-only proxies.
 
     # --- Vector database (Qdrant) ---
     # QDRANT_URL set  -> talk to a Qdrant server (e.g. Docker).

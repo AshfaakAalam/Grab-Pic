@@ -54,8 +54,8 @@
             text-decoration: none;
         }
 
+        .site-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
         .site-nav a {
-            margin-left: 18px;
             color: var(--muted);
             text-decoration: none;
             font-weight: 500;
@@ -106,7 +106,7 @@
 
         .btn-outline:hover { background: var(--primary); color: #fff; }
 
-        input[type="text"], input[type="file"] {
+        input[type="text"], input[type="file"], input[type="email"], input[type="password"] {
             width: 100%;
             padding: 10px 12px;
             font-size: 1rem;
@@ -132,11 +132,19 @@
 <body>
     <header class="site-header">
         <div class="inner">
-            <a class="brand" href="{{ url_for('home') }}">Event Photos</a>
+            <a class="brand" href="{{ url_for('home') }}">GrabPic</a>
             <nav class="site-nav">
                 <a href="{{ url_for('home') }}">Home</a>
+                {% if request.state.user %}
                 <a href="{{ url_for('my_events') }}">My Events</a>
                 <a href="{{ url_for('create_event') }}">Create Event</a>
+                <form method="post" action="{{ url_for('logout') }}">
+                    <button class="btn btn-outline" type="submit">Sign out</button>
+                </form>
+                {% else %}
+                <a href="{{ url_for('login_page') }}">Sign in</a>
+                <a href="{{ url_for('register_page') }}">Create account</a>
+                {% endif %}
             </nav>
         </div>
     </header>
