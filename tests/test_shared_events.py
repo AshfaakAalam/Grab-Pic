@@ -11,12 +11,12 @@ import numpy as np
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.auth import token_hash
 from app.db.database import engine, get_db
 from app.db.models import EventInvite, Photo, PhotoCleanup, PhotoFace, User
-from app.dependencies import get_face_analyzer, get_storage, get_vector_store
+from app.dependencies import get_face_analyzer, get_session_factory, get_storage, get_vector_store
 from app.main import app
 from app.services.face_recognition import DetectedFace
 from app.services.photo_cleanup import finish_cleanup
@@ -41,8 +41,11 @@ class SharedEventTests(unittest.TestCase):
         self.vector = np.ones(512, dtype=np.float32)
         analyzer = Mock()
         analyzer.analyze.return_value = [DetectedFace(self.vector, (0, 0, 80, 80), 0.95)]
+        self.analyzer = analyzer
+        sessions = sessionmaker(bind=connection, join_transaction_mode="create_savepoint")
         self.addCleanup(app.dependency_overrides.clear)
         app.dependency_overrides.update({
+            get_session_factory: lambda: sessions,
             get_db: lambda: self.db, get_storage: lambda: self.storage,
             get_vector_store: lambda: self.store, get_face_analyzer: lambda: analyzer,
         })
@@ -104,6 +107,68 @@ class SharedEventTests(unittest.TestCase):
             "face_id": str(face_id), "event_id": event_id, "photo_id": photo.id,
         })])
         return photo
+
+    def test_completed_zero_face_photo_can_be_rescanned_by_owner_only(self):
+        member, _ = self.join(self.issue())
+        self.analyzer.analyze.return_value = []
+        self.owner.post(self.gallery, files={"photos": self.image})
+        self.db.expire_all()
+        url = self.event + "/find-me"
+        rescan = self.event + "/reindex-faces"
+        page = self.owner.get(url).text
+        self.assertIn("1 with no faces", page)
+        self.assertNotIn("Rescan all photos", member.get(url).text)
+        self.assertEqual(member.post(rescan, data={"scope": "all"}).status_code, 404)
+        self.owner.post(rescan)
+        self.analyzer.analyze.assert_called_once_with(self.image[1], album=True)
+        self.analyzer.analyze.return_value = [DetectedFace(self.vector, (0, 0, 80, 80), 0.95)]
+        other = self.upload(self.owner, self.create_event("Other album"))
+        for _ in range(2):
+            self.assertEqual(self.owner.post(rescan, data={"scope": "all"}).status_code, 303)
+            self.db.expire_all()
+            self.assertIn("0 with no faces", self.owner.get(url).text)
+            self.assertEqual(self.store.count_faces(self.event_id), 1)
+            self.assertEqual(self.store.count_faces(other.event_id), 1)
+            self.assertEqual(other.face_status, "pending")
+
+    def test_rescan_failure_preserves_matching_vectors_and_can_retry(self):
+        self.owner.post(self.gallery, files={"photos": self.image})
+        rescan = self.event + "/reindex-faces"
+        search = self.event + "/find-me"
+        with patch.object(self.store, "insert_embeddings", side_effect=VectorStoreError()), \
+                self.assertLogs("app.services.face_pipeline", "ERROR"):
+            self.owner.post(rescan, data={"scope": "all"})
+        self.db.expire_all()
+        self.assertEqual(self.store.count_faces(self.event_id), 1)
+        page = self.owner.post(search, files={"reference": self.image}).text
+        self.assertIn("1 failed", page)
+        self.assertIn("1 possible match", page)
+        self.owner.post(rescan)
+        self.db.expire_all()
+        self.assertIn("1 of 1 scanned", self.owner.get(search).text)
+        self.assertEqual(self.store.count_faces(self.event_id), 1)
+
+    def test_index_drift_and_less_certain_matches(self):
+        photo = self.upload(self.owner)
+        photo.face_status = "done"
+        self.db.commit()
+        search = self.event + "/find-me"
+        face_id = str(self.db.scalar(select(PhotoFace.face_id).where(PhotoFace.photo_id == photo.id)))
+        self.store.delete_embeddings([face_id])
+        self.assertIn("index and album counts differ", self.owner.get(search).text)
+        # A stale point from the same photo must not become a strong match.
+        stale_id = str(uuid4())
+        query = self.vector / np.linalg.norm(self.vector)
+        perpendicular = query.copy()
+        perpendicular[256:] *= -1
+        weak = 0.37 * query + np.sqrt(1 - 0.37**2) * perpendicular
+        self.store.insert_embeddings([
+            (key, vector, {"event_id": self.event_id, "photo_id": photo.id, "face_id": key})
+            for key, vector in [(face_id, weak), (stale_id, self.vector)]
+        ])
+        page = self.owner.post(search, files={"reference": self.image}).text
+        self.assertIn("0 possible matches", page)
+        self.assertIn("Review 1 less certain match", page)
 
     def test_reusable_link_and_member_permissions(self):
         token = self.issue()

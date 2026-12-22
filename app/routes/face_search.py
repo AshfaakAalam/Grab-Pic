@@ -1,13 +1,14 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.templating import templates
 from app.db.database import get_db
-from app.db.models import FACE_DONE, Event
+from app.db.models import FACE_DONE, FACE_FAILED, FACE_PENDING, Event, Photo, PhotoFace
 from app.dependencies import (
     get_event_or_404,
     get_face_analyzer,
@@ -31,23 +32,45 @@ def _render(
     request: Request,
     event: Event,
     settings: Settings,
+    db: Session,
+    store: VectorStore,
     *,
     results: list[PhotoMatchResponse] | None = None,
-    success: str | None = None,
+    weaker: list[PhotoMatchResponse] | None = None,
     errors: list[str] | None = None,
     status_code: int = 200,
 ):
+    owner = event.user_id == request.state.user.id
+    pending = sum(p.face_status == FACE_PENDING for p in event.photos)
+    failed = sum(p.face_status == FACE_FAILED for p in event.photos)
+    counts = {}
+    warning = None
+    if owner and event.photos:
+        counts = dict(db.execute(
+            select(PhotoFace.photo_id, func.count()).join(Photo)
+            .where(Photo.event_id == event.id).group_by(PhotoFace.photo_id)
+        ).all())
+        if not pending and counts and not errors:
+            try:
+                if store.count_faces(event.id) != sum(counts.values()):
+                    warning = "The face index and album counts differ. Rescan all photos to rebuild the index."
+            except VectorStoreError:
+                warning = "The face index is unavailable. Check Qdrant before rescanning."
     return templates.TemplateResponse(
         request,
         "find_me.html",
         {
             "event": EventDetailResponse.model_validate(event),
-            "is_owner": event.user_id == request.state.user.id,
+            "is_owner": owner,
             "max_mb": settings.max_upload_size_mb,
-            "not_ready": sum(1 for p in event.photos if p.face_status != FACE_DONE),
+            "pending": pending,
+            "failed": failed,
+            "face_counts": counts,
+            "no_faces": sum(p.face_status == FACE_DONE and p.id not in counts for p in event.photos),
+            "index_warning": warning,
             "results": results,  # None = nothing searched yet
             "show_scores": settings.show_match_scores,
-            "success": success,
+            "weaker": weaker,
             "errors": errors or [],
         },
         status_code=status_code,
@@ -59,10 +82,10 @@ def find_me_page(
     request: Request,
     event: Event = Depends(get_event_or_404),
     settings: Settings = Depends(get_settings),
-    scanning: Annotated[int, Query(ge=0, le=100000)] = 0,
+    db: Session = Depends(get_db),
+    store: VectorStore = Depends(get_vector_store),
 ):
-    success = f"Scanning {scanning} photo(s) in the background. Refresh in a moment." if scanning else None
-    return _render(request, event, settings, success=success)
+    return _render(request, event, settings, db, store)
 
 
 @router.post("/events/{event_id}/find-me", name="find_me_submit")
@@ -76,7 +99,7 @@ def find_me(
     settings: Settings = Depends(get_settings),
 ):
     def fail(message: str, status_code: int = 400):
-        return _render(request, event, settings, errors=[message], status_code=status_code)
+        return _render(request, event, settings, db, store, errors=[message], status_code=status_code)
 
     # 1. Validate the reference image (same checks as normal uploads).
     #    It is processed in memory only: never saved, never stored.
@@ -102,15 +125,22 @@ def find_me(
 
     # 3. Search this event's faces only, then load the photos from PostgreSQL.
     try:
-        matches = find_matching_photos(db, event, faces[0].embedding, store, settings)
+        # Keep the normal cutoff. Show a narrow band below it separately for
+        # manual review, without treating a similarity score as a probability.
+        review_floor = min(settings.face_match_threshold, settings.face_review_threshold)
+        matches = find_matching_photos(
+            db, event, faces[0].embedding, store, settings, threshold=review_floor
+        )
     except VectorStoreError:
         return fail("Face search is temporarily unavailable. Please try again later.", 503)
 
-    results = [
+    candidates = [
         PhotoMatchResponse(photo=PhotoResponse.model_validate(photo), score=score)
         for photo, score in matches
     ]
-    return _render(request, event, settings, results=results)
+    results = [m for m in candidates if m.score >= settings.face_match_threshold]
+    weaker = [m for m in candidates if m.score < settings.face_match_threshold]
+    return _render(request, event, settings, db, store, results=results, weaker=weaker)
 
 
 @router.post("/events/{event_id}/reindex-faces", name="reindex_faces")
@@ -118,15 +148,20 @@ def reindex_faces(
     request: Request,
     background_tasks: BackgroundTasks,
     event: Event = Depends(get_owned_event),
+    scope: Annotated[str, Form(pattern="^(unfinished|all)$")] = "unfinished",
+    db: Session = Depends(get_db),
     session_factory=Depends(get_session_factory),
     storage: LocalStorage = Depends(get_storage),
     analyzer: FaceAnalyzer = Depends(get_face_analyzer),
     store: VectorStore = Depends(get_vector_store),
 ):
-    """Scan photos that are still 'pending' or 'failed' (e.g. uploaded before this
-    feature existed, or when the face model / vector DB was down)."""
-    ids = [p.id for p in event.photos if p.face_status != FACE_DONE]
+    """Owners can also revisit completed scans, including photos with zero faces."""
+    query = update(Photo).where(Photo.event_id == event.id)
+    if scope == "unfinished":
+        query = query.where(Photo.face_status != FACE_DONE)
+    # Persist the queue so interrupted rescans are recoverable with Retry.
+    ids = list(db.scalars(query.values(face_status=FACE_PENDING).returning(Photo.id)))
+    db.commit()
     if ids:
         background_tasks.add_task(index_photos, ids, session_factory, storage, analyzer, store)
-    url = request.url_for("find_me", event_id=event.id).include_query_params(scanning=len(ids))
-    return RedirectResponse(url=url, status_code=303)
+    return RedirectResponse(request.url_for("find_me", event_id=event.id), status_code=303)

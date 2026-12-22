@@ -69,12 +69,16 @@ all('form[data-confirm]').forEach(form => {
 all('form[data-busy]').forEach(form => {
     const input = one('input[type=file]', form);
     const label = input.closest('.drop');
-    const message = one('.pick-label', label);
-    const initial = message.textContent;
-    input.onchange = () => {
-        const count = input.files.length;
-        message.textContent = count > 1 ? count + ' photos selected' : input.files[0]?.name || initial;
-    };
+    if (input.multiple) {
+        const message = one('.pick-label', label);
+        const initial = message.textContent;
+        input.onchange = () => {
+            const count = input.files.length;
+            message.textContent = count > 1 ? count + ' photos selected' : input.files[0]?.name || initial;
+        };
+    } else {
+        setupSelfie(input);
+    }
     label.ondragover = event => {
         event.preventDefault();
         label.classList.add('over');
@@ -86,8 +90,9 @@ all('form[data-busy]').forEach(form => {
         const files = event.dataTransfer.files;
         if (!files.length) return;
         if (!input.multiple && files.length !== 1) {
-            message.textContent = 'Drop just one selfie.';
             input.value = '';
+            input.onchange();
+            one('#selfie-status').textContent = 'Drop just one selfie.';
             return;
         }
         input.files = files;
@@ -100,7 +105,121 @@ all('form[data-busy]').forEach(form => {
     };
 });
 
-const tiles = () => all('.tile:not([hidden])');
+function setupSelfie(input) {
+    const preview = one('.selfie-preview');
+    const image = one('img', preview);
+    const status = one('#selfie-status');
+    const submit = one('button[type=submit]', input.form);
+    const take = one('#take-selfie');
+    const native = one('#native-camera');
+    const dialog = one('#selfie-camera');
+    const video = one('video', dialog);
+    const capture = one('#capture-selfie');
+
+    function showError(message) {
+        status.classList.add('error');
+        status.textContent = message;
+    }
+
+    // Every source uses the same required field. Only the search button submits it.
+    input.onchange = () => {
+        const file = input.files[0];
+        if (image.src) URL.revokeObjectURL(image.src);
+        image.removeAttribute('src');
+        preview.hidden = submit.disabled = !file;
+        status.classList.remove('error');
+        status.textContent = file?.name || '';
+        if (file) image.src = URL.createObjectURL(file);
+    };
+    input.onchange();
+    one('#clear-selfie').onclick = () => {
+        input.value = '';
+        input.onchange();
+        input.focus();
+    };
+    take.hidden = false;
+
+    // Older mobile browsers can open their built-in front camera instead.
+    if (!navigator.mediaDevices?.getUserMedia || !dialog.showModal || !window.DataTransfer) {
+        take.onclick = () => {
+            if ('capture' in native) native.click();
+            else showError('Camera unavailable. Open GrabPic over HTTPS or choose from your gallery.');
+        };
+        native.onchange = () => {
+            if (!native.files.length) return;
+            input.files = native.files;
+            input.onchange();
+            native.value = '';
+        };
+        return;
+    }
+
+    let session = 0;
+    function stopCamera() {
+        session++;
+        video.srcObject?.getTracks().forEach(track => track.stop());
+        video.srcObject = null;
+        capture.disabled = true;
+    }
+    dialog.onclose = stopCamera;
+    window.addEventListener('pagehide', () => {
+        dialog.close();
+        stopCamera();
+    });
+    video.onplaying = () => { capture.disabled = !video.videoWidth; };
+    take.onclick = async () => {
+        const current = ++session;
+        dialog.showModal();
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: {facingMode: {ideal: 'user'}}, audio: false
+            });
+            // Permission may resolve after the user has already closed the dialog.
+            if (!dialog.open || session !== current) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
+            stream.getVideoTracks()[0].onended = () => {
+                if (current !== session) return;
+                dialog.close();
+                showError('Camera stopped. Try again or choose from your gallery.');
+            };
+            video.srcObject = stream;
+            await video.play();
+        } catch (error) {
+            if (!dialog.open || session !== current) return;
+            dialog.close();
+            showError(error.name === 'NotAllowedError'
+                ? 'Allow camera access in your browser or choose from your gallery.'
+                : 'Couldn’t open the camera. Try again or choose from your gallery.');
+        }
+    };
+
+    capture.onclick = () => {
+        const current = session;
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        capture.disabled = true;
+        const context = canvas.getContext('2d');
+        if (!context || !canvas.width || !canvas.height) {
+            dialog.close();
+            return showError('Camera unavailable. Try again or choose from your gallery.');
+        }
+        context.drawImage(video, 0, 0);
+        canvas.toBlob(blob => {
+            if (!dialog.open || session !== current) return;
+            dialog.close();
+            if (!blob) return showError('Couldn’t capture a photo. Try again or choose from your gallery.');
+            const files = new DataTransfer();
+            files.items.add(new File([blob], 'selfie.jpg', {type: 'image/jpeg'}));
+            input.files = files.files;
+            input.onchange();
+        }, 'image/jpeg', 0.92);
+    };
+}
+
+const tiles = () => all('.tile:not([hidden])').filter(tile => !tile.closest('details:not([open])'));
 const select = one('#select');
 const removal = one('#delete-form');
 

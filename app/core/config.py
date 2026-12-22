@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     face_min_det_score: float = 0.6             # ignore low-confidence detections
     face_min_size_px: int = 40                  # ignore tiny background faces
     face_match_threshold: float = 0.40          # cosine similarity needed to call it a match
+    face_review_threshold: float = 0.34         # separate, lower-confidence suggestions
     face_search_limit: int = 500                # max matching faces fetched per search
     show_match_scores: bool = True              # show similarity on the results page (dev aid)
 

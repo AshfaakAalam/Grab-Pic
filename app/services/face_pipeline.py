@@ -6,14 +6,15 @@ be rebuilt from the stored photos.
 import logging
 import threading
 from collections.abc import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.db.models import FACE_DONE, FACE_FAILED, Event, Photo, PhotoFace
+from app.db.models import FACE_DONE, FACE_FAILED, Event, Photo, PhotoCleanup, PhotoFace
 from app.services.face_recognition import DetectedFace, FaceAnalyzer
+from app.services.photo_cleanup import finish_cleanup
 from app.services.storage import LocalStorage
 from app.services.vector_store import VectorStore
 
@@ -55,15 +56,15 @@ def _index_one(
     analyzer: FaceAnalyzer,
     store: VectorStore,
 ) -> None:
-    faces: list[DetectedFace] = analyzer.analyze(storage.read(photo.storage_key))
+    faces: list[DetectedFace] = analyzer.analyze(storage.read(photo.storage_key), album=True)
 
     # Re-indexing a photo must not leave duplicate faces behind.
     old_ids = [str(i) for i in db.scalars(
         select(PhotoFace.face_id).where(PhotoFace.photo_id == photo.id)
     )]
-    if old_ids:
-        store.delete_embeddings(old_ids)
-        db.execute(delete(PhotoFace).where(PhotoFace.photo_id == photo.id))
+    # Never replace a working index with an empty one after a rescan.
+    if old_ids and not faces:
+        raise ValueError("Rescan found no faces for a previously indexed photo")
 
     new_faces = [(uuid4(), face) for face in faces]
 
@@ -77,8 +78,13 @@ def _index_one(
         for face_id, face in new_faces
     ])
 
-    # 2) ... then the PostgreSQL rows. If this fails, undo step 1.
+    # Switch IDs atomically and retire the previous vectors only after commit.
+    cleanup = None
     try:
+        if old_ids:
+            db.execute(delete(PhotoFace).where(PhotoFace.photo_id == photo.id))
+            cleanup = PhotoCleanup(storage_keys=[], face_ids=old_ids)
+            db.add(cleanup)
         db.add_all([PhotoFace(photo_id=photo.id, face_id=face_id) for face_id, _ in new_faces])
         photo.face_status = FACE_DONE
         db.commit()
@@ -86,6 +92,9 @@ def _index_one(
         db.rollback()
         store.delete_embeddings([str(face_id) for face_id, _ in new_faces])
         raise
+
+    if cleanup is not None:
+        finish_cleanup(db, cleanup, storage, store)
 
 
 def _mark_failed(session_factory: Callable[[], Session], photo_id: int) -> None:
@@ -105,6 +114,8 @@ def find_matching_photos(
     query_embedding,
     store: VectorStore,
     settings: Settings,
+    *,
+    threshold: float | None = None,
 ) -> list[tuple[Photo, float]]:
     """Photos of `event` that contain a face similar to `query_embedding`,
     best match first. Each photo appears once."""
@@ -112,17 +123,24 @@ def find_matching_photos(
         event_id=event.id,
         embedding=query_embedding,
         limit=settings.face_search_limit,
-        score_threshold=settings.face_match_threshold,
+        score_threshold=settings.face_match_threshold if threshold is None else threshold,
     )
 
-    best_score: dict[int, float] = {}  # a photo may have several matching faces
-    for hit in hits:
-        best_score[hit.photo_id] = max(hit.score, best_score.get(hit.photo_id, -1.0))
-    if not best_score:
+    if not hits:
         return []
 
-    # Re-check against PostgreSQL: photo must exist AND belong to this event.
-    photos = db.scalars(
-        select(Photo).where(Photo.id.in_(list(best_score)), Photo.event_id == event.id)
-    ).all()
-    return sorted(((p, best_score[p.id]) for p in photos), key=lambda x: x[1], reverse=True)
+    # During rescans old and new points can briefly coexist. Only committed
+    # face IDs linked to this exact photo in this event may produce results.
+    scores = {(hit.photo_id, UUID(hit.face_id)): hit.score for hit in hits}
+    rows = db.execute(
+        select(Photo, PhotoFace.face_id).join(PhotoFace).where(
+            Photo.event_id == event.id,
+            PhotoFace.face_id.in_([face_id for _, face_id in scores]),
+        )
+    )
+    best: dict[int, tuple[Photo, float]] = {}
+    for photo, face_id in rows:
+        score = scores.get((photo.id, face_id))
+        if score is not None and (photo.id not in best or score > best[photo.id][1]):
+            best[photo.id] = (photo, score)
+    return sorted(best.values(), key=lambda item: item[1], reverse=True)

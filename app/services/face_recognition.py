@@ -1,6 +1,6 @@
 """Face detection + embedding, fully local (InsightFace / ONNX Runtime).
 
-Pipeline inside FaceAnalysis.get():
+Pipeline using InsightFace detection and recognition models:
     image -> SCRFD face detection -> 5-point alignment -> ArcFace embedding (512-d)
 
 This module knows nothing about databases, HTTP or Qdrant.
@@ -97,25 +97,42 @@ class FaceAnalyzer:
         logger.info("Face model %s loaded on %s", self.model_name, providers[0])
         return app
 
-    def analyze(self, image_bytes: bytes) -> list[DetectedFace]:
-        """Find every usable face in an image and return one embedding per face."""
+    def analyze(self, image_bytes: bytes, *, album: bool = False) -> list[DetectedFace]:
+        """Detect at several scales, then align each face once on the original."""
         image = decode_image(image_bytes)
+        # A tightly framed selfie can be too large for SCRFD at 960. In a
+        # high-resolution group photo, the opposite happens to distant faces.
+        sizes = [self.det_size, 320]
+        if album and max(image.shape[:2]) > 1536 and self.det_size < 1536:
+            sizes.append(1536)
 
         with self._lock:
             if self._app is None:
                 self._app = self._load()
-            raw_faces = self._app.get(image)
+            from insightface.app.common import Face
 
-        faces = []
-        for face in raw_faces:
-            x1, y1, x2, y2 = (int(v) for v in face.bbox)
-            if min(x2 - x1, y2 - y1) < self.min_face_px:
-                continue  # too small to give a reliable embedding
-            faces.append(
-                DetectedFace(
+            boxes, scores, landmarks = [], [], []
+            for size in dict.fromkeys(sizes):
+                detections, points = self._app.det_model.detect(image, input_size=(size, size))
+                for i, (x1, y1, x2, y2, score) in enumerate(detections):
+                    width, height = int(x2) - int(x1), int(y2) - int(y1)
+                    if min(width, height) < self.min_face_px:
+                        continue
+                    boxes.append([int(x1), int(y1), width, height])
+                    scores.append(float(score))
+                    landmarks.append(points[i])
+
+            # SCRFD already applies the configured detection threshold. Suppress
+            # overlapping boxes across scales before computing any embeddings.
+            faces = []
+            for i in cv2.dnn.NMSBoxes(boxes, scores, 0.0, 0.4):
+                x, y, w, h = boxes[i]
+                bbox = (x, y, x + w, y + h)
+                face = Face(bbox=np.asarray(bbox), kps=landmarks[i], det_score=scores[i])
+                self._app.models["recognition"].get(image, face)
+                faces.append(DetectedFace(
                     embedding=np.asarray(face.normed_embedding, dtype=np.float32),
-                    bbox=(x1, y1, x2, y2),
-                    det_score=float(face.det_score),
-                )
-            )
-        return faces
+                    bbox=bbox,
+                    det_score=scores[i],
+                ))
+            return faces

@@ -187,6 +187,26 @@ dialog .close {position:absolute;top:18px;right:18px;padding:8px}
 .search {display:grid;grid-template-columns:1fr 1fr;gap:6%;align-items:center}
 .search small {display:flex;align-items:center;gap:8px}
 .search h1 {max-width:12em}
+.search form {min-width:0}
+.selfie-options {display:flex;gap:12px}
+.selfie-options .drop {flex:1;justify-content:center;margin:0;padding:20px 8px;font-size:15px;font-weight:600;line-height:1.35}
+#take-selfie {border-style:solid}
+.selfie-help,#selfie-status {justify-content:center;text-align:center;font-size:13px;margin:12px 0 18px;overflow-wrap:anywhere}
+#selfie-status:empty {display:none}
+#selfie-status.error {color:var(--red)}
+.selfie-preview {display:flex;align-items:center;justify-content:center;gap:16px}
+.selfie-preview img {max-height:130px;max-width:55%;border-radius:12px}
+#selfie-camera video {display:block;width:100%;max-height:52svh;background:var(--ink);border-radius:16px;margin:20px auto;transform:scaleX(-1)}
+#selfie-camera .btn {width:100%}
+.scan-summary details {flex:1 1 320px;min-width:0}
+.scan-summary summary,.review-matches summary {font-weight:600;color:var(--green)}
+.scan-summary p,.review-matches p {margin:10px 0}
+.scan-summary ul {list-style:none;margin:0;padding:0;max-height:250px;overflow:auto}
+.scan-summary li {display:flex;gap:12px;justify-content:space-between;padding:6px 8px 6px 0}
+.scan-summary li a {overflow-wrap:anywhere}
+.scan-summary li span {flex:none}
+.scan-summary [role=alert] {color:var(--red);flex-basis:100%}
+.review-matches {margin-top:24px}
 .results {margin:35px 0 18px}
 .notice {flex-wrap:wrap}
 #viewer {background:transparent;border:0;color:white;width:96vw;max-width:none;padding:0;overflow:hidden}

@@ -32,8 +32,12 @@
 {% macro picker(name, max_mb, multiple=false) %}
 <label class="drop" for="{{ name }}">
     <input type="file" name="{{ name }}" id="{{ name }}" accept="image/jpeg,image/png,image/gif,image/webp" required {% if multiple %}multiple{% endif %}>
-    {{ icon('upload' if multiple else 'face',28) }}
-    <span class="pick-label">{{ 'Choose photos' if multiple else 'Choose a selfie' }} <span>or drop {{ 'them' if multiple else 'it' }} here</span></span>
-    <small>JPG, PNG, GIF or WebP · Up to {{ max_mb }} MB{{ ' each' if multiple else '' }}</small>
+    {{ icon('upload' if multiple else 'image',28) }}
+    {% if multiple %}
+    <span class="pick-label">Choose photos <span>or drop them here</span></span>
+    <small>JPG, PNG, GIF or WebP · Up to {{ max_mb }} MB each</small>
+    {% else %}
+    <span>Open gallery</span>
+    {% endif %}
 </label>
 {% endmacro %}
