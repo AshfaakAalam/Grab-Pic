@@ -63,7 +63,13 @@ def start_session(request: Request, db: Session, user_id: int):
         expires_at=datetime.now(timezone.utc) + SESSION_LIFETIME,
     ))
     db.commit()
-    response = RedirectResponse(request.url_for("my_events"), status_code=303)
+    # Only return to our fixed confirmation page, never to an arbitrary URL.
+    target = "my_events"
+    if request.query_params.get("invite") == "1":
+        target = "confirm_invite"
+    elif request.query_params.get("create") == "1":
+        target = "create_event"
+    response = RedirectResponse(request.url_for(target), status_code=303)
     response.set_cookie(
         COOKIE_NAME, token, max_age=int(SESSION_LIFETIME.total_seconds()),
         httponly=True, secure=secure_cookie(request), samesite="lax",
@@ -114,7 +120,9 @@ def login(
         address = normalized_email(email)
     except EmailNotValidError:
         address = None
-    user = db.scalar(select(User).where(User.email == address)) if address else None
+    # Serialize login with password changes so an old password cannot issue
+    # a session immediately after a reset has revoked existing sessions.
+    user = db.scalar(select(User).where(User.email == address).with_for_update()) if address else None
     encoded = user.password_hash if user else None
     if len(password) > 128 or not password_matches(encoded, password) or user is None:
         return account_form(request, False, "Invalid email or password.", 401)

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} · GrabPic{% endblock %}
+{% block content %}
+<section class="form-layout">
+    <div class="account" aria-labelledby="heading">{% block account_content %}{% endblock %}</div>
+    <div class="portrait {{ 'wedding' if registering else 'beach' }}" aria-hidden="true"><div class="scene"></div></div>
+</section>
+{% endblock %}

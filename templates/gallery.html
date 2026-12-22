@@ -1,0 +1,43 @@
+{% from 'icons.html' import icon %}
+{% macro tile(photo, selectable=false, mine=false, score=none) %}
+<article class="tile" data-mine="{{ 'yes' if mine else 'no' }}">
+    <a class="open-photo" href="/photos/{{ photo.id }}">
+        <img loading="lazy" decoding="async" src="/photos/{{ photo.id }}" alt="{{ photo.original_filename }}">
+    </a>
+    {% if selectable %}
+    <label class="pick" hidden>
+        <input form="delete-form" type="checkbox" name="photo_ids" value="{{ photo.id }}" aria-label="Select {{ photo.original_filename }}">
+        <span>{{ icon('check',18) }}</span>
+    </label>
+    {% endif %}
+    {% if score is not none %}<span class="score">Similarity {{ '%.2f'|format(score) }}</span>{% endif %}
+    <a class="download" href="/photos/{{ photo.id }}?download=true" aria-label="Download {{ photo.original_filename }}" title="Download">{{ icon('download',18) }}</a>
+</article>
+{% endmacro %}
+{% macro viewer() %}
+<dialog id="viewer" aria-label="Photo viewer">
+    <div class="viewer-controls">
+        <span id="position"></span>
+        <a id="save" aria-label="Download photo">{{ icon('download',23) }}</a>
+        <button type="button" data-close aria-label="Close viewer">{{ icon('close',25) }}</button>
+    </div>
+    <div class="frame">
+        <button type="button" id="prev" aria-label="Previous photo">{{ icon('back',23) }}</button>
+        <img id="focused" alt="">
+        <button type="button" id="next" aria-label="Next photo">{{ icon('arrow',23) }}</button>
+    </div>
+    <div id="filename"></div>
+</dialog>
+{% endmacro %}
+{% macro picker(name, max_mb, multiple=false) %}
+<label class="drop" for="{{ name }}">
+    <input type="file" name="{{ name }}" id="{{ name }}" accept="image/jpeg,image/png,image/gif,image/webp" required {% if multiple %}multiple{% endif %}>
+    {{ icon('upload' if multiple else 'image',28) }}
+    {% if multiple %}
+    <span class="pick-label">Choose photos <span>or drop them here</span></span>
+    <small>JPG, PNG, GIF or WebP · Up to {{ max_mb }} MB each</small>
+    {% else %}
+    <span>Open gallery</span>
+    {% endif %}
+</label>
+{% endmacro %}

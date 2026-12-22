@@ -1,163 +1,44 @@
+{% from 'icons.html' import icon %}
+{% set user = request.state.user|default(none) %}
+{% set route = request.url.path %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}Event Photos{% endblock %}</title>
-    <style>
-        :root {
-            --bg: #eef1f6;
-            --card: #ffffff;
-            --ink: #1c2433;
-            --muted: #5b6578;
-            --line: #d9dfea;
-            --primary: #2f5bea;
-            --primary-dark: #2448c4;
-            --ok-bg: #e4f5ea;
-            --ok-ink: #1b6b3a;
-            --err-bg: #fdeaea;
-            --err-ink: #a12626;
-        }
-
-        * { box-sizing: border-box; }
-
-        body {
-            margin: 0;
-            background: var(--bg);
-            color: var(--ink);
-            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-            line-height: 1.5;
-        }
-
-        a { color: var(--primary); }
-
-        .site-header {
-            background: var(--card);
-            border-bottom: 1px solid var(--line);
-        }
-
-        .site-header .inner {
-            max-width: 960px;
-            margin: 0 auto;
-            padding: 14px 20px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-
-        .brand {
-            font-weight: 700;
-            font-size: 1.15rem;
-            color: var(--ink);
-            text-decoration: none;
-        }
-
-        .site-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
-        .site-nav a {
-            color: var(--muted);
-            text-decoration: none;
-            font-weight: 500;
-        }
-
-        .site-nav a:hover { color: var(--primary); }
-
-        main {
-            max-width: 960px;
-            margin: 0 auto;
-            padding: 36px 20px 60px;
-        }
-
-        h1 { margin: 0 0 6px; font-size: 1.9rem; }
-        .subtitle { margin: 0 0 28px; color: var(--muted); }
-
-        .panel {
-            background: var(--card);
-            border: 1px solid var(--line);
-            border-radius: 12px;
-            padding: 24px;
-        }
-
-        .btn {
-            display: inline-block;
-            background: var(--primary);
-            color: #fff;
-            border: none;
-            border-radius: 8px;
-            padding: 10px 20px;
-            font-size: 1rem;
-            font-weight: 600;
-            text-decoration: none;
-            cursor: pointer;
-        }
-
-        .btn:hover { background: var(--primary-dark); }
-        .btn:focus-visible, input:focus-visible, a:focus-visible {
-            outline: 3px solid #9db4ff;
-            outline-offset: 2px;
-        }
-
-        .btn-outline {
-            background: transparent;
-            color: var(--primary);
-            border: 1.5px solid var(--primary);
-        }
-
-        .btn-outline:hover { background: var(--primary); color: #fff; }
-
-        input[type="text"], input[type="file"], input[type="email"], input[type="password"] {
-            width: 100%;
-            padding: 10px 12px;
-            font-size: 1rem;
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            background: #fff;
-        }
-
-        label { display: block; font-weight: 600; margin-bottom: 6px; }
-        .field { margin-bottom: 18px; }
-
-        .message {
-            padding: 12px 16px;
-            border-radius: 8px;
-            margin-bottom: 18px;
-            font-weight: 500;
-        }
-
-        .message.success { background: var(--ok-bg); color: var(--ok-ink); }
-        .message.error { background: var(--err-bg); color: var(--err-ink); }
-    </style>
+    <meta name="theme-color" content="#faf9f4">
+    <title>{% block title %}GrabPic · Shared event photos{% endblock %}</title>
+    <link rel="icon" href="/ui/mark.svg">
+    <link rel="stylesheet" href="/ui/style.css">
+    <script src="/ui/site.js" defer></script>
 </head>
 <body>
-    <header class="site-header">
-        <div class="inner">
-            <a class="brand" href="{{ url_for('home') }}">GrabPic</a>
-            <nav class="site-nav">
-                <a href="{{ url_for('home') }}">Home</a>
-                {% if request.state.user %}
-                <a href="{{ url_for('my_events') }}">My Events</a>
-                <a href="{{ url_for('create_event') }}">Create Event</a>
-                <form method="post" action="{{ url_for('logout') }}">
-                    <button class="btn btn-outline" type="submit">Sign out</button>
-                </form>
-                {% else %}
-                <a href="{{ url_for('login_page') }}">Sign in</a>
-                <a href="{{ url_for('register_page') }}">Create account</a>
-                {% endif %}
-            </nav>
-        </div>
-    </header>
-
-    <main>
-        {% if success %}
-            <div class="message success">{{ success }}</div>
-        {% endif %}
-        {% for error in errors or [] %}
-            <div class="message error">{{ error }}</div>
-        {% endfor %}
-
-        {% block content %}{% endblock %}
-    </main>
+<header class="site-header">
+    <div class="wrap header-row">
+        <a class="brand" href="/"><img src="/ui/mark.svg" width="42" height="42" alt="">GrabPic</a>
+        <nav aria-label="Main">
+            {% if user %}
+                <a class="nav-link" href="/my-events">My events</a>
+                <a class="btn compact nav-create" href="/create-event">{{ icon('plus',17) }} Create event</a>
+                <details class="profile">
+                    <summary aria-label="Account menu">{{ user.email[0]|upper }}</summary>
+                    <div><small>Signed in as</small><strong>{{ user.email }}</strong>
+                        <form action="/auth/logout" method="post"><button class="plain">{{ icon('logout',17) }} Sign out</button></form>
+                    </div>
+                </details>
+            {% else %}
+                <a class="nav-link learn" href="/#how">How it works</a>
+                <a class="nav-link" href="/auth/login{{ '?invite=1' if inviting else '' }}">Sign in</a>
+                <a class="btn compact" href="/auth/register{{ '?invite=1' if inviting else '' }}">Create account</a>
+            {% endif %}
+        </nav>
+    </div>
+</header>
+<main class="wrap">
+    {% if success %}<div role="status" class="message success">{{ icon('check') }} {{ success }}</div>{% endif %}
+    {% for error in errors or [] %}<div role="alert" class="message error">{{ error }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+</main>
+<footer class="wrap"><span>© GrabPic</span><span>{{ icon('lock',15) }} Private by invitation</span></footer>
 </body>
 </html>

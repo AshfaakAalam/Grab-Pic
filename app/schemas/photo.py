@@ -8,6 +8,7 @@ class PhotoResponse(BaseModel):
 
     id: int
     event_id: int
+    uploaded_by_id: int | None = None
     original_filename: str
     storage_key: str
     content_type: str

@@ -1,46 +1,32 @@
 {% extends "base.html" %}
-
-{% block title %}My Events | Event Photos{% endblock %}
-
+{% block title %}My events · GrabPic{% endblock %}
 {% block content %}
-<h1>My Events</h1>
-<p class="subtitle">Signed in as <strong style="overflow-wrap: anywhere;">{{ request.state.user.email }}</strong></p>
-
-{% if events %}
-    <ul class="event-list">
+<section class="page">
+    <header class="page-head">
+        <div><h1>My events</h1><p>Albums you’ve created and joined.</p></div>
+        {% if events %}<a class="btn" href="/create-event">{{ icon('plus') }} New event</a>{% endif %}
+    </header>
+    {% if events %}
+    <div class="event-grid">
         {% for event in events %}
-            <li class="event-row">
-                <div>
-                    <div class="event-name">{{ event.name }}</div>
-                    <div class="event-meta">{{ event.photo_count }} photo{{ '' if event.photo_count == 1 else 's' }}</div>
-                </div>
-                <a class="btn btn-outline" href="{{ url_for('upload_photo', event_id=event.id) }}">Open event</a>
-            </li>
+        <a class="event-card" href="/upload/{{ event.id }}">
+            <div class="cover color-{{ loop.index0 % 3 + 1 }}">
+                {% if event.cover_id %}<img loading="lazy" src="/photos/{{ event.cover_id }}" alt="">
+                {% else %}{{ icon('album',48) }}{% endif %}
+                <span class="tag">{{ 'Owner' if event.is_owner else 'Member' }}</span>
+            </div>
+            <div class="event-info"><div><h2>{{ event.name }}</h2>
+                <small>{{ event.created_at.strftime('%b %d, %Y') }} · {{ event.photo_count }} photo{{ '' if event.photo_count == 1 else 's' }}</small>
+            </div>{{ icon('arrow') }}</div>
+        </a>
         {% endfor %}
-    </ul>
-{% else %}
-    <div class="panel">
-        <p style="margin-top: 0;">You haven't created any events yet.</p>
-        <a class="btn" href="{{ url_for('create_event') }}">Create your first event</a>
     </div>
-{% endif %}
-
-<style>
-    .event-list { list-style: none; margin: 0; padding: 0; }
-
-    .event-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 16px;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 16px 20px;
-        margin-bottom: 12px;
-    }
-
-    .event-name { font-weight: 600; font-size: 1.1rem; }
-    .event-meta { color: var(--muted); font-size: 0.9rem; }
-</style>
+    {% else %}
+    <div class="empty"><span class="stamp color-1">{{ icon('album',32) }}</span>
+        <h2>Your first album starts here</h2>
+        <p>Create an event or open an invitation link to join one.</p>
+        <a class="btn" href="/create-event">{{ icon('plus') }} Create an event</a>
+    </div>
+    {% endif %}
+</section>
 {% endblock %}

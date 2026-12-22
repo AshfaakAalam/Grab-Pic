@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.auth import COOKIE_NAME, token_hash
 from app.core.config import Settings, get_settings
 from app.db.database import SessionLocal, get_db
-from app.db.models import Event, LoginSession, User
+from app.db.models import Event, EventMember, LoginSession, User
 from app.services.face_recognition import EMBEDDING_DIM, FaceAnalyzer
 from app.services.storage import LocalStorage
 from app.services.vector_store import VectorStore
@@ -36,15 +36,31 @@ def get_current_user(user: User | None = Depends(optional_user)) -> User:
     return user
 
 
+def event_access(user_id: int):
+    memberships = select(EventMember.event_id).where(EventMember.user_id == user_id)
+    return (Event.user_id == user_id) | Event.id.in_(memberships)
+
+
+def get_owned_event(
+    event_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Event:
+    event = db.scalar(select(Event).where(Event.id == event_id, Event.user_id == user.id))
+    if event is None:
+        raise HTTPException(404, "Event not found.")
+    return event
+
+
 def get_event_or_404(
     event_id: Annotated[int, Path(gt=0, le=2_147_483_647)],  # fits PostgreSQL INTEGER
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> Event:
-    """Load an event (with photos) that belongs to the current user."""
+    """Load an event (with photos) visible to the current user."""
     event = db.scalar(
         select(Event)
-        .where(Event.id == event_id, Event.user_id == user.id)
+        .where(Event.id == event_id, event_access(user.id))
         .options(selectinload(Event.photos))
     )
     if event is None:

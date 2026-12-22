@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Invite people · {{ event.name }} · GrabPic{% endblock %}
+{% block content %}
+<section class="page narrow">
+    <a class="back" href="/upload/{{ event.id }}">{{ icon('back',17) }} {{ event.name }}</a>
+    <h1>Invite people</h1>
+    <p>Anyone with this link can sign in and join. Members can see, upload, search and download all photos in this event.</p>
+    <div class="panel">
+        <h2>{{ icon('link') }} Invitation link</h2>
+        {% if expires %}
+            <p>Active until {{ expires.strftime('%b %d, %Y at %H:%M %Z') }}. Turning it off keeps current members in the album.</p>
+            {% if link %}
+            <p class="local-warning" hidden>This link only works on this device. To share it, open GrabPic at an address your guests can reach.</p>
+            <div class="copy-row">
+                <input id="invite-link" aria-label="Invitation link" type="text" readonly value="{{ link }}">
+                <button type="button" class="btn" id="copy">{{ icon('copy',18) }} Copy link</button>
+            </div>
+            <p id="copy-status" role="status">Copy this link now. After you leave, you’ll need to create a new one.</p>
+            {% else %}<p>Lost your link? Create a replacement to share again.</p>{% endif %}
+        {% else %}
+            <p>Make a reusable link that expires in seven days. You can turn it off anytime.</p>
+        {% endif %}
+        <div class="actions">
+            <form method="post" action="/events/{{ event.id }}/invite"
+                  {% if expires %}data-confirm="Your previous invitation link will stop working."{% endif %}>
+                <button class="btn {{ 'outline compact' if expires else '' }}">{{ 'Replace link' if expires else 'Create invite link' }}</button>
+            </form>
+            {% if expires %}<form method="post" action="/events/{{ event.id }}/invite/revoke">
+                <button class="plain danger">Turn link off</button>
+            </form>{% endif %}
+        </div>
+    </div>
+    <div class="panel">
+        <h2>{{ icon('people') }} People with access</h2>
+        <div class="person"><span>{{ user.email }}</span><small>Owner</small></div>
+        {% for member in members %}
+        <div class="person">
+            <span>{{ member.email }}</span>
+            <form method="post" action="/events/{{ event.id }}/members/{{ member.id }}/remove"
+                  data-confirm="Remove {{ member.email }}? This also turns off the current link. Their photos will stay in the album.">
+                <button class="plain danger">Remove</button>
+            </form>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

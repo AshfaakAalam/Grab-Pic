@@ -1,34 +1,130 @@
-# GrabPic (FastAPI + PostgreSQL)
+# GrabPic
 
-Create events and upload photos to them. Metadata lives in PostgreSQL;
-image files live in `static/uploads/` (to be replaced by S3/MinIO later).
+A shared event photo album built with FastAPI, PostgreSQL, InsightFace and
+Qdrant. Images are stored on disk. Only the UI files in `static/ui/` are public.
 
-## Upgrade an existing installation
+## Upgrade from the password recovery version
 
-This update targets the face-search checkout at `d91ebbc`. Back up your
-database and code before merging the changed files into your project root.
-Keep your current `.env`, `static/uploads` and Qdrant data. Stop the server,
-activate the existing virtual environment and run from the project root.
+Starting point for the changed-files ZIP is commit `bf73218` on branch `work`.
+Stop the server, back up the current source, database, photo directory and
+Qdrant data, then activate your existing virtual environment. Run from the
+folder containing `alembic.ini`. The ZIP overwrites changed project files.
+Review local edits before extracting. Keep your existing `.env`.
 
 ```bash
-python -m pip install -r requirements.txt
+unzip -o ~/Downloads/GrabPic-shared-events-update.zip
 python -m alembic current
 python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-The supplied migration goes from `383807d956ef` to `a90461b82ced`.
-If already at that head, the upgrade is a no-op. If your local branch has
-its own authentication migration, reconcile the histories before applying
-this update. Do not generate another revision or stamp a different schema.
-The existing Cloud revision includes two unused invitation tables for schema
-compatibility. This version exposes only owner access. Downgrading that
-revision deletes password hashes, sessions and those invitation tables.
+Skip extraction if you already have the latest source. No new runtime
+dependencies are needed for this update. No frontend build step is required.
+A fresh installation is covered below. Revision `cfd74624a5bc` follows
+`bfc5aa4e9298`. It assigns previous uploads to the event owner and adds
+a cleanup table. Membership and invitation tables already exist at
+`a90461b82ced`. If you have a different migration history, reconcile it
+before applying the update. Do not stamp over an unknown schema.
 
-Open http://127.0.0.1:8000/auth/register to create an account. Use a password
-of 12 to 128 characters. Registration signs you in. Use **Sign out**, then
-http://127.0.0.1:8000/auth/login to sign back in. New accounts start with
-empty galleries. No application signing key is required.
+Open http://127.0.0.1:8000/auth/register to create an account. New passwords
+are 8–12 characters. Registration signs you in. Returning users can open
+http://127.0.0.1:8000/auth/login.
+
+## Sharing an event
+
+1. Open an event in **My events**. Choose **Invite people → Create invite link**
+   and copy the complete link, including the part after `#`, before leaving the page.
+2. Invitees open the link with JavaScript enabled, sign in or register, then
+   confirm **Join event**. If interrupted for over 30 minutes, reopen the link.
+   The event appears in each member's **My events**.
+3. Members can view, upload and download all photos in the event. **My uploads**
+   shows files added by the current account. **Find my photos** searches just
+   this event using a single-face selfie. The selfie does not enter the gallery
+   or vector index. A match is a suggestion, not proof of identity.
+4. Owners can replace or turn off the reusable seven-day link. Existing
+   members keep access until removed. Removing a person also disables the link
+   to prevent immediate rejoining. Their contributions stay in the event.
+
+**Sharing across devices.** A link with localhost or 127.0.0.1 opens only
+on the server machine. For remote guests, deploy GrabPic at a reachable
+HTTPS origin, set `APP_BASE_URL` to that origin, set `SESSION_COOKIE_SECURE=true`,
+restart, and generate a new link. During local development, links use the
+address in the browser if the configured origin is loopback. Use separate
+browser profiles to test an owner and a guest locally. Share the link only
+with trusted people. Anyone who receives it can join while it is active.
+Use photos with permission and tell guests about face indexing and downloads.
+
+## Photo deletion and recovery from cleanup failures
+
+Only the owner can use **Select → Delete**. Check up to 500 images, then
+confirm permanent deletion. Removing a selection deletes the database rows
+and prevents further access through the app. Copies people already downloaded
+are outside the app's control.
+
+GrabPic records pending file paths and vector IDs in the same transaction.
+It then removes the files and Qdrant points immediately. If cleanup fails or
+the server stops mid-operation, fix storage access, stop the server if using
+embedded Qdrant, then run the following from the same environment.
+
+```bash
+python -m app.services.photo_cleanup
+```
+
+The command only retries already committed deletions. Drain the queue before
+downgrading. A downgrade to the previous release drops uploader attribution
+and pending cleanup records.
+
+### Forgot password
+
+Add these settings to your existing `.env`. For example, Gmail users with
+two-step verification and app passwords enabled can use the following settings.
+Replace the address and app password with your own values. Keep secrets out of Git.
+
+```dotenv
+APP_BASE_URL=http://127.0.0.1:8000
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=your-address@gmail.com
+SMTP_PASSWORD=your-app-password
+SMTP_FROM=your-address@gmail.com
+```
+
+Use the SMTP credentials and verified sender from your provider. Port 465 uses
+implicit TLS. Port 587 uses STARTTLS. Set `APP_BASE_URL` to the trusted HTTPS
+origin in deployment. Localhost links work only on the machine running GrabPic.
+Keep email link tracking off so that the URL fragment reaches the browser.
+
+For a local test inbox, run Mailpit with Docker on your development machine.
+
+```bash
+docker run --rm -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
+```
+
+Use the following settings **instead** of the Gmail example, then check
+http://127.0.0.1:8025 for test emails. Keep this test inbox private.
+
+```dotenv
+APP_BASE_URL=http://127.0.0.1:8000
+SMTP_HOST=127.0.0.1
+SMTP_PORT=1025
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM=grabpic@example.org
+```
+
+Restart with `python -m uvicorn app.main:app --reload`. Open **Sign in → Forgot
+password?**, enter your registered email and open the link in a browser with
+JavaScript enabled. Use the latest link within 30 minutes. It works once.
+A successful reset revokes every active session for that user.
+
+The server stores only a digest of the reset token. It accepts at most one
+request per eligible account per minute. Unknown and passwordless accounts get
+the same response without an email. Missing mail settings return a service
+unavailable message. Delivery runs in the background. A disconnect during authentication triggers
+one reconnect before submission. For smtp.gmail.com on port 587, the second
+attempt uses implicit TLS on port 465. No message is automatically resubmitted.
+If delivery fails, check the server log for the error type and retry after one
+minute. The application never prints reset links.
 
 ### Access events from the old demo account
 
@@ -54,8 +150,8 @@ in HTTPS deployments and configure trusted proxy forwarding for the public
 scheme and host. Browser POSTs need a matching Origin or Referer. For
 scripted form requests send an Origin matching the server URL and keep cookies.
 Serve photos through FastAPI. Never expose the upload directory via a proxy.
-Add login throttling before public deployment. Email verification and
-password recovery are outside this release.
+Add login and per-IP request throttling before public deployment. Registration
+does not yet verify email ownership.
 
 To test, point `DATABASE_URL` at a separate PostgreSQL test database.
 The suite uses transaction rollback and temporary uploads. It mocks face
@@ -64,7 +160,7 @@ indexing and checks access to search, without downloading models.
 ```bash
 python -m pip install httpx
 python -m alembic upgrade head
-python -m unittest discover -s tests -p test_auth.py -v
+python -m unittest discover -s tests -v
 ```
 
 ## Fresh installation
@@ -120,3 +216,9 @@ python -m uvicorn app.main:app --reload
 ```
 
 Open http://127.0.0.1:8000 and choose **Create account**.
+
+## UI assets
+
+DM Sans, Fraunces and Caveat are bundled locally via Fontsource. Their SIL
+Open Font Licenses are in `static/ui/`. The cover photos are generated
+illustrations of events, separate from real user galleries.

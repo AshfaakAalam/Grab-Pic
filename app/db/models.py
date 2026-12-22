@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    JSON,
     MetaData,
     String,
     Uuid,
@@ -54,6 +55,9 @@ class User(TimestampMixin, Base):
     # Legacy demo accounts stay locked until explicitly migrated by an administrator.
     password_hash: Mapped[str | None] = mapped_column(String(255))
 
+    reset_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     events: Mapped[list["Event"]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
@@ -94,6 +98,7 @@ class Photo(TimestampMixin, Base):
     event_id: Mapped[int] = mapped_column(
         ForeignKey("events.id", ondelete="CASCADE"), index=True
     )
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     original_filename: Mapped[str] = mapped_column(String(255))
     # Location of the bytes in whatever storage backend is used
     # (local path today, S3/MinIO object key later). Unique per object.
@@ -111,6 +116,16 @@ class Photo(TimestampMixin, Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+
+
+class PhotoCleanup(Base):
+    """A committed removal can be retried even if Qdrant or the disk was offline."""
+
+    __tablename__ = "photo_cleanup"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    storage_keys: Mapped[list[str]] = mapped_column(JSON)
+    face_ids: Mapped[list[str]] = mapped_column(JSON)
 
 
 class PhotoFace(Base):

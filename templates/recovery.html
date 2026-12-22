@@ -1,0 +1,62 @@
+{% extends "account_base.html" %}
+{% set heading = {
+    'request': 'Forgot password?',
+    'sent': 'Check your email',
+    'reset': 'Choose a new password',
+    'invalid': 'Link unavailable',
+    'complete': 'Password updated'
+}[step] %}
+
+{% block account_content %}
+    <h1 id="heading">{{ heading }}</h1>
+    {% if error %}<div role="alert" class="message error">{{ error }}</div>{% endif %}
+    {% if step == 'request' %}
+        <p class="subtitle">Enter the email you use for GrabPic to request a password reset link.</p>
+        <form method="post">
+            <div class="field">
+                <label for="email">Email address</label>
+                <input id="email" type="email" name="email" maxlength="320" autocomplete="email" required>
+            </div>
+            <button class="btn" type="submit">Send reset link</button>
+        </form>
+    {% elif step == 'sent' %}
+        <p>If an eligible account matches that email, you’ll receive a link that works for 30 minutes.</p>
+        <p>Check your spam folder. If nothing arrives, wait a minute and
+            <a href="{{ url_for('forgot_password') }}">request another link</a>.</p>
+    {% elif step == 'reset' %}
+        <p class="subtitle">Use 8 to 12 characters. This will sign you out on all devices.</p>
+        <form method="post" id="reset" hidden>
+            <input type="hidden" name="token" id="token" value="{{ token }}">
+            <div class="field">
+                <label for="password">New password</label>
+                <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" maxlength="12" required>
+            </div>
+            <div class="field">
+                <label for="confirm_password">Confirm new password</label>
+                <input type="password" id="confirm_password" name="confirm_password" autocomplete="new-password" minlength="8" maxlength="12" required>
+            </div>
+            <button class="btn" type="submit">Reset password</button>
+        </form>
+        <noscript>Enable JavaScript and reopen the link in your email.</noscript>
+        <p id="missing" hidden>This link is incomplete. <a href="{{ url_for('forgot_password') }}">Request a new link</a>.</p>
+        <script>
+            const field = document.getElementById("token");
+            if (location.hash) {
+                field.value = location.hash.slice(1);
+                history.replaceState(null, "", location.pathname);
+            }
+            const valid = /^[A-Za-z0-9_-]{43}$/.test(field.value);
+            document.getElementById("reset").hidden = !valid;
+            document.getElementById("missing").hidden = valid;
+        </script>
+    {% elif step == 'invalid' %}
+        <p class="subtitle">This link is invalid, expired or already used. Try the latest email or request a new link.</p>
+        <a class="btn" href="{{ url_for('forgot_password') }}">Request a new link</a>
+    {% else %}
+        <p class="subtitle">You’ve been signed out on all devices. Sign in with your new password.</p>
+        <a class="btn" href="{{ url_for('login_page') }}">Sign in</a>
+    {% endif %}
+    {% if step != 'complete' %}
+        <p class="switch"><a href="{{ url_for('login_page') }}">Back to sign in</a></p>
+    {% endif %}
+{% endblock %}

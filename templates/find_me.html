@@ -1,81 +1,88 @@
 {% extends "base.html" %}
-
-{% block title %}Find My Photos | {{ event.name }}{% endblock %}
-
+{% from 'gallery.html' import tile, viewer, picker %}
+{% block title %}Find my photos · {{ event.name }} · GrabPic{% endblock %}
 {% block content %}
-<h1>Find Your Photos</h1>
-<p class="subtitle">Event: {{ event.name }}</p>
-
-{% if not_ready %}
-    <div class="panel" style="max-width: 520px; margin-bottom: 20px;">
-        <p style="margin-top: 0;">
-            {{ not_ready }} photo{{ '' if not_ready == 1 else 's' }} in this event
-            {{ 'has' if not_ready == 1 else 'have' }}n't been scanned for faces yet,
-            so results may be incomplete.
-        </p>
-        <form method="POST" action="{{ url_for('reindex_faces', event_id=event.id) }}">
-            <button type="submit" class="btn btn-outline">Scan remaining photos</button>
+<section class="page">
+    <a class="back" href="/upload/{{ event.id }}">{{ icon('back',17) }} {{ event.name }}</a>
+    <div class="panel search">
+        <div>
+            <h1>Find my photos</h1>
+            <p>Use a clear photo of just your face. We’ll look for matches in this event.</p>
+            <small>{{ icon('lock',16) }} Your selfie isn’t saved to the album or search index.</small>
+        </div>
+        <form action="/events/{{ event.id }}/find-me" method="post" enctype="multipart/form-data" data-busy="Searching…">
+            <div class="selfie-options">
+                <button class="drop" type="button" id="take-selfie" hidden>
+                    {{ icon('camera',28) }} Take a selfie
+                </button>
+                {{ picker('reference', max_mb) }}
+            </div>
+            <small class="selfie-help">JPG, PNG, GIF or WebP · Up to {{ max_mb }} MB</small>
+            <div class="selfie-preview" hidden>
+                <img alt="Selected selfie">
+                <button type="button" class="plain" id="clear-selfie">{{ icon('close',17) }} Remove</button>
+            </div>
+            <small id="selfie-status" role="status"></small>
+            <button class="btn" type="submit">{{ icon('face') }} Find my photos</button>
         </form>
     </div>
-{% endif %}
-
-<div class="panel" style="max-width: 520px;">
-    <form method="POST" action="{{ url_for('find_me', event_id=event.id) }}" enctype="multipart/form-data">
-        <div class="field">
-            <label for="reference">Upload a photo containing your face</label>
-            <input type="file" id="reference" name="reference" accept="image/*" required>
-        </div>
-        <button type="submit" class="btn">Find My Photos</button>
-    </form>
-    <p class="subtitle" style="margin: 14px 0 0; font-size: 0.9rem;">
-        Only one face should be visible. Your photo is analysed in memory and is not saved.
-    </p>
-</div>
-
-{% if results is not none %}
-    <h2 style="margin-top: 40px;">
-        Found {{ results | length }} matching photo{{ '' if results | length == 1 else 's' }}
-    </h2>
-
-    {% if results %}
-        <div class="gallery">
-            {% for match in results %}
-                <figure>
-                    <a href="{{ url_for('event_photo', photo_id=match.photo.id) }}" target="_blank">
-                        <img src="{{ url_for('event_photo', photo_id=match.photo.id) }}"
-                             alt="{{ match.photo.original_filename }}">
-                    </a>
-                    {% if show_scores %}
-                        <figcaption>similarity {{ '%.2f' % match.score }}</figcaption>
-                    {% endif %}
-                </figure>
+    <dialog class="panel" id="selfie-camera" aria-labelledby="camera-title">
+        <h2 id="camera-title">Take a selfie</h2>
+        <button class="close" type="button" data-close aria-label="Close camera">{{ icon('close',22) }}</button>
+        <video autoplay muted playsinline aria-label="Front camera preview"></video>
+        <button type="button" class="btn" id="capture-selfie" disabled>{{ icon('camera') }} Capture photo</button>
+    </dialog>
+    <input type="file" id="native-camera" accept="image/*" capture="user" hidden>
+    {% if is_owner and event.photos %}
+    <div class="notice scan-summary">
+        <details>
+            <summary>Scan details · {{ event.photos|length - pending - failed }} of {{ event.photos|length }} scanned · {{ no_faces }} with no faces</summary>
+            <p>Check how many faces GrabPic found in each photo. A group photo can still be missing a face.</p>
+            <ul>
+            {% for photo in event.photos %}
+                <li>
+                    <a href="/photos/{{ photo.id }}" target="_blank" rel="noopener">{{ photo.original_filename }}</a>
+                    <span>{% if photo.face_status == 'done' %}{{ face_counts.get(photo.id, 0) }} face{{ 's' if face_counts.get(photo.id, 0) != 1 else '' }}{% else %}{{ photo.face_status }}{% endif %}</span>
+                </li>
             {% endfor %}
-        </div>
-    {% else %}
-        <p class="subtitle">No photos with your face were found in this event.</p>
+            </ul>
+        </details>
+        {% if not pending %}
+        <form method="post" action="/events/{{ event.id }}/reindex-faces" data-confirm="Rescan every photo in this event? Large albums may take several minutes.">
+            <button class="plain" name="scope" value="all">Rescan all photos</button>
+        </form>
+        {% endif %}
+        {% if index_warning %}<p role="alert">{{ index_warning }}</p>{% endif %}
+    </div>
     {% endif %}
-{% endif %}
-
-<p style="margin-top: 32px;">
-    <a href="{{ url_for('upload_photo', event_id=event.id) }}">&larr; Back to event</a>
-</p>
-
-<style>
-    .gallery {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-        gap: 12px;
-    }
-    .gallery figure { margin: 0; }
-    .gallery img {
-        width: 100%;
-        height: 180px;
-        object-fit: cover;
-        display: block;
-        border-radius: 10px;
-        border: 1px solid var(--line);
-        background: #fff;
-    }
-    .gallery figcaption { color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
-</style>
+    {% if pending or failed %}
+    <div class="notice">
+        <span>{{ pending }} pending · {{ failed }} failed. Results may be incomplete.</span>
+        <a href="/events/{{ event.id }}/find-me">Refresh status</a>
+        {% if is_owner %}
+        <form method="post" action="/events/{{ event.id }}/reindex-faces">
+            <button class="plain">Retry unfinished scans</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% if results is not none %}
+        <h2 class="results" id="results">{{ results|length }} possible match{{ 'es' if results|length != 1 else '' }}</h2>
+        {% if results %}
+            <div class="gallery">
+            {% for match in results %}{{ tile(match.photo, score=match.score if show_scores else none) }}{% endfor %}
+            </div>
+        {% else %}<p>Try a clear selfie from a different angle in even lighting.</p>{% endif %}
+        {% if weaker %}
+        <details class="review-matches">
+            <summary>Review {{ weaker|length }} less certain match{{ 'es' if weaker|length != 1 else '' }}</summary>
+            <p>These photos fall below the usual similarity threshold and may show someone else.</p>
+            <div class="gallery">
+            {% for match in weaker %}{{ tile(match.photo, score=match.score if show_scores else none) }}{% endfor %}
+            </div>
+        </details>
+        {% endif %}
+        {% if results or weaker %}{{ viewer() }}{% endif %}
+    {% endif %}
+</section>
 {% endblock %}
