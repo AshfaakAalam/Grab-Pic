@@ -1,224 +1,75 @@
 # GrabPic
 
-A shared event photo album built with FastAPI, PostgreSQL, InsightFace and
-Qdrant. Images are stored on disk. Only the UI files in `static/ui/` are public.
+**Collect photos from everyone at an event. Find the ones you’re in with a selfie.**
 
-## Upgrade from the password recovery version
+GrabPic is a self-hosted photo album for events. Organizers invite people with a link. Members can add photos from their phones, browse the entire album, or search for their face within that event.
 
-Starting point for the changed-files ZIP is commit `bf73218` on branch `work`.
-Stop the server, back up the current source, database, photo directory and
-Qdrant data, then activate your existing virtual environment. Run from the
-folder containing `alembic.ini`. The ZIP overwrites changed project files.
-Review local edits before extracting. Keep your existing `.env`.
+[Inside an event](#inside-an-event) · [How search works](#how-search-works) · [Benchmarks](#benchmarks) · [Run locally](#fresh-installation)
 
-```bash
-unzip -o ~/Downloads/GrabPic-shared-events-update.zip
-python -m alembic current
-python -m alembic upgrade head
-python -m uvicorn app.main:app --reload
+## Inside an event
+
+- **Organizers** can replace or revoke invitations, remove members, delete photos and retry incomplete scans.
+- **Members** can upload, download, filter by **My uploads** and search using a camera or an existing image.
+- **Access is album-wide.** Everyone who joins can see all photos in the event. Face search filters the album for convenience.
+
+## How search works
+
+```mermaid
+flowchart TD
+    B[Browser] -->|Requests and selfies| A[FastAPI]
+    A -->|Access and metadata| P[(PostgreSQL)]
+    A -->|Store uploads| S[Local disk]
+    S -->|Index photos| F[InsightFace]
+    A -->|Analyze query selfie| F
+    F -->|512-D vectors| Q[(Qdrant)]
+    Q -->|Event matches| A
 ```
 
-Skip extraction if you already have the latest source. No new runtime
-dependencies are needed for this update. No frontend build step is required.
-A fresh installation is covered below. Revision `cfd74624a5bc` follows
-`bfc5aa4e9298`. It assigns previous uploads to the event owner and adds
-a cleanup table. Membership and invitation tables already exist at
-`a90461b82ced`. If you have a different migration history, reconcile it
-before applying the update. Do not stamp over an unknown schema.
+1. **Index once.** After upload, a background task detects and aligns faces. InsightFace runs ArcFace through ONNX Runtime to create a 512-dimensional vector for each detected face. The album tracks pending, completed and failed scans.
+2. **Search within one event.** GrabPic converts a single-face selfie into a query vector and searches Qdrant by cosine similarity. The selfie stays out of the album and the vector index.
+3. **Verify each result.** GrabPic checks that each candidate still belongs to a photo in the event in PostgreSQL. If several faces match one photo, only the highest score counts. Less certain matches appear separately for review.
 
-Open http://127.0.0.1:8000/auth/register to create an account. New passwords
-are 8–12 characters. Registration signs you in. Returning users can open
-http://127.0.0.1:8000/auth/login.
+### Engineering choices
 
-## Sharing an event
+- **Private photo access.** FastAPI checks event membership before serving a photo. Only the interface assets are publicly mounted.
+- **Recoverable deletion.** PostgreSQL records cleanup work in the same transaction that removes photo records. Failed file and vector deletions can be retried.
+- **Optional cloud storage on `work`.** The [Cloudflare R2 integration](https://github.com/AshfaakAalam/Grab-Pic/blob/work/R2_SETUP.md) lets browsers transfer images directly to a private bucket using short-lived signed URLs. The scanner still reads uploaded images.
 
-1. Open an event in **My events**. Choose **Invite people → Create invite link**
-   and copy the complete link, including the part after `#`, before leaving the page.
-2. Invitees open the link with JavaScript enabled, sign in or register, then
-   confirm **Join event**. If interrupted for over 30 minutes, reopen the link.
-   The event appears in each member's **My events**.
-3. Members can view, upload and download all photos in the event. **My uploads**
-   shows files added by the current account. **Find my photos** searches just
-   this event using a single-face selfie. The selfie does not enter the gallery
-   or vector index. A match is a suggestion, not proof of identity.
-4. Owners can replace or turn off the reusable seven-day link. Existing
-   members keep access until removed. Removing a person also disables the link
-   to prevent immediate rejoining. Their contributions stay in the event.
+## Benchmarks
 
-**Sharing across devices.** A link with localhost or 127.0.0.1 opens only
-on the server machine. For remote guests, deploy GrabPic at a reachable
-HTTPS origin, set `APP_BASE_URL` to that origin, set `SESSION_COOKIE_SECURE=true`,
-restart, and generate a new link. During local development, links use the
-address in the browser if the configured origin is loopback. Use separate
-browser profiles to test an owner and a guest locally. Share the link only
-with trusted people. Anyone who receives it can join while it is active.
-Use photos with permission and tell guests about face indexing and downloads.
+A [local CPU benchmark](https://github.com/AshfaakAalam/Grab-Pic/blob/work/benchmarks/RESULTS.md) on commit `ebbc6b1` used one Uvicorn worker and a two-core CPU quota. The run used local photo storage.
 
-## Photo deletion and recovery from cleanup failures
+| Workload | Measured result |
+| --- | ---: |
+| 100 warm selfie searches over 25 JPEG variants of one portrait | 1.54 s median · 2.10 s p95 |
+| Upload through indexing, 24 images with the model warm | 0.596 images/s |
+| Qdrant search, 10,000 synthetic vectors with 8,000 in the event | 163 ms p95 |
+| Authenticated event list, 10 concurrent sessions over 15 seconds | 100.05 requests/s · 0 failures |
 
-Only the owner can use **Select → Delete**. Check up to 500 images, then
-confirm permanent deletion. Removing a selection deletes the database rows
-and prevents further access through the app. Copies people already downloaded
-are outside the app's control.
-
-GrabPic records pending file paths and vector IDs in the same transaction.
-It then removes the files and Qdrant points immediately. If cleanup fails or
-the server stops mid-operation, fix storage access, stop the server if using
-embedded Qdrant, then run the following from the same environment.
-
-```bash
-python -m app.services.photo_cleanup
-```
-
-The command only retries already committed deletions. Drain the queue before
-downgrading. A downgrade to the previous release drops uploader attribution
-and pending cleanup records.
-
-### Forgot password
-
-Add these settings to your existing `.env`. For example, Gmail users with
-two-step verification and app passwords enabled can use the following settings.
-Replace the address and app password with your own values. Keep secrets out of Git.
-
-```dotenv
-APP_BASE_URL=http://127.0.0.1:8000
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=your-address@gmail.com
-SMTP_PASSWORD=your-app-password
-SMTP_FROM=your-address@gmail.com
-```
-
-Use the SMTP credentials and verified sender from your provider. Port 465 uses
-implicit TLS. Port 587 uses STARTTLS. Set `APP_BASE_URL` to the trusted HTTPS
-origin in deployment. Localhost links work only on the machine running GrabPic.
-Keep email link tracking off so that the URL fragment reaches the browser.
-
-For a local test inbox, run Mailpit with Docker on your development machine.
-
-```bash
-docker run --rm -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
-```
-
-Use the following settings **instead** of the Gmail example, then check
-http://127.0.0.1:8025 for test emails. Keep this test inbox private.
-
-```dotenv
-APP_BASE_URL=http://127.0.0.1:8000
-SMTP_HOST=127.0.0.1
-SMTP_PORT=1025
-SMTP_USERNAME=
-SMTP_PASSWORD=
-SMTP_FROM=grabpic@example.org
-```
-
-Restart with `python -m uvicorn app.main:app --reload`. Open **Sign in → Forgot
-password?**, enter your registered email and open the link in a browser with
-JavaScript enabled. Use the latest link within 30 minutes. It works once.
-A successful reset revokes every active session for that user.
-
-The server stores only a digest of the reset token. It accepts at most one
-request per eligible account per minute. Unknown and passwordless accounts get
-the same response without an email. Missing mail settings return a service
-unavailable message. Delivery runs in the background. A disconnect during authentication triggers
-one reconnect before submission. For smtp.gmail.com on port 587, the second
-attempt uses implicit TLS on port 465. No message is automatically resubmitted.
-If delivery fails, check the server log for the error type and retry after one
-minute. The application never prints reset links.
-
-### Access events from the old demo account
-
-Old users keep their events. They cannot sign in until a trusted local
-administrator sets a password. To keep using your old demo account, run
-this once after the upgrade, replacing the address if you previously set
-`DEFAULT_USER_EMAIL`. Use the old address on the sign-in page.
-
-```bash
-python -m app.set_legacy_password demo@example.com
-```
-
-The command prompts privately and only works on an existing user with a
-null password hash. It cannot reset passwords or transfer events. Avoid
-creating a new account with the old email address.
-
-### Security and testing
-
-Passwords use Argon2id. A random HttpOnly, SameSite=Lax cookie identifies a
-seven-day database session. Only its digest is stored. Sign-out revokes it.
-HTTPS requests set Secure automatically. Set `SESSION_COOKIE_SECURE=true`
-in HTTPS deployments and configure trusted proxy forwarding for the public
-scheme and host. Browser POSTs need a matching Origin or Referer. For
-scripted form requests send an Origin matching the server URL and keep cookies.
-Serve photos through FastAPI. Never expose the upload directory via a proxy.
-Add login and per-IP request throttling before public deployment. Registration
-does not yet verify email ownership.
-
-To test, point `DATABASE_URL` at a separate PostgreSQL test database.
-The suite uses transaction rollback and temporary uploads. It mocks face
-indexing and checks access to search, without downloading models.
-
-```bash
-python -m pip install httpx
-python -m alembic upgrade head
-python -m unittest discover -s tests -v
-```
+The portrait fixture measures latency. Measuring recognition accuracy requires a separate labelled dataset. [Reproduce the benchmarks on `work`](https://github.com/AshfaakAalam/Grab-Pic/blob/work/benchmarks/README.md).
 
 ## Fresh installation
 
-### 1. Create the PostgreSQL database
-
-Install PostgreSQL first if needed:
+Start with Python 3.12 and PostgreSQL. GrabPic defaults to local photo storage and embedded Qdrant, so you can run the demo with a single Uvicorn worker. From the root of this checkout on Linux or macOS, run the following commands.
 
 ```bash
-# Ubuntu/Debian
-sudo apt install postgresql
-# macOS (Homebrew)
-brew install postgresql@16 && brew services start postgresql@16
-# Windows: use the installer from postgresql.org
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp -n .env.example .env
 ```
 
-Open a `psql` shell as the superuser (`sudo -u postgres psql` on Linux, `psql postgres` on macOS, `psql -U postgres` on Windows) and run:
-
-```sql
-CREATE USER event_app WITH PASSWORD 'choose-a-strong-password';
-CREATE DATABASE event_photo_app OWNER event_app;
-\q
-```
-
-Check the login works:
-
-```bash
-psql "postgresql://event_app:choose-a-strong-password@localhost:5432/event_photo_app" -c "SELECT 1;"
-```
-
-### 2. Install dependencies
-
-```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-```
-
-### 3. Configure `.env`
-
-```bash
-cp .env.example .env
-```
-
-Edit `DATABASE_URL` with your real password. If the password contains special
-characters (`@ : / %`), URL-encode them.
-
-### 4. Apply the included migrations and run
+Create an empty PostgreSQL database and give the application user ownership. Set `DATABASE_URL` in `.env` using the `postgresql+psycopg://` format shown in [.env.example](.env.example). Then apply the schema and start the server.
 
 ```bash
 python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000 and choose **Create account**.
+Open [localhost:8000](http://127.0.0.1:8000), create an account and start an event. The first scan may download the face model. Wait for the scan to finish before searching.
 
-## UI assets
+## Privacy and model use
 
-DM Sans, Fraunces and Caveat are bundled locally via Fontsource. Their SIL
-Open Font Licenses are in `static/ui/`. The cover photos are generated
-illustrations of events, separate from real user galleries.
+Obtain permission before uploading photos or indexing faces. The server processes images and stores face embeddings. Server administrators can read the originals. Treat matches as suggestions and keep invitation links private.
+
+Review the [InsightFace model licence](https://github.com/deepinsight/insightface#license) before use. The pretrained models supplied by InsightFace are restricted to non-commercial research. The bundled fonts include their licences in [static/ui](static/ui/).
