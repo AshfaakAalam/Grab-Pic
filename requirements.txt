@@ -17,3 +17,8 @@ numpy>=1.26
 insightface>=0.7.3        # also installs opencv-python
 onnxruntime>=1.18         # CPU. For the NVIDIA GPU see README (replace with onnxruntime-gpu)
 qdrant-client>=1.9
+
+# Cloudflare R2, via its S3-compatible endpoint
+boto3>=1.37,<2
+requests>=2.32,<3
+python-dotenv>=1,<2

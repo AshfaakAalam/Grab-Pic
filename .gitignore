@@ -28,6 +28,7 @@ static/uploads/
 # Local databases
 *.db
 *.sqlite3
+/qdrant_data/
 
 # Logs
 *.log
@@ -35,13 +36,12 @@ static/uploads/
 # Python build files
 build/
 dist/
-*.egg-info/.env
-.venv/
-venv/
-__pycache__/
-*.pyc
-.pytest_cache/
+*.egg-info/
 
-# Uploaded photos stay out of git; keep the folder itself
-static/uploads/*
-!static/uploads/.gitkeep
+# Optional isolated benchmark environment
+.venv-bench/
+
+# Locally downloaded update patches
+/GrabPic-R2.patch
+/optional-benchmarks.patch
+/GrabPic-retire-legacy.patch

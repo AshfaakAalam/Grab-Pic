@@ -12,6 +12,7 @@ from app.core.config import Settings, get_settings
 from app.db.database import SessionLocal, get_db
 from app.db.models import Event, EventMember, LoginSession, User
 from app.services.face_recognition import EMBEDDING_DIM, FaceAnalyzer
+from app.services.r2 import R2Storage
 from app.services.storage import LocalStorage
 from app.services.vector_store import VectorStore
 
@@ -22,6 +23,7 @@ def optional_user(request: Request, db: Session = Depends(get_db)) -> User | Non
     if token:
         user = db.scalar(
             select(User).join(LoginSession).where(
+                User.password_hash.is_not(None),
                 LoginSession.token_hash == token_hash(token),
                 LoginSession.expires_at > func.now(),
             )
@@ -69,6 +71,8 @@ def get_event_or_404(
 
 
 def get_storage(settings: Settings = Depends(get_settings)) -> LocalStorage:
+    if settings.storage_backend == "r2":
+        return R2Storage(settings)
     return LocalStorage(settings.upload_dir)
 
 

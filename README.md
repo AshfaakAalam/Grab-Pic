@@ -1,30 +1,61 @@
 # GrabPic
 
 A shared event photo album built with FastAPI, PostgreSQL, InsightFace and
-Qdrant. Images are stored on disk. Only the UI files in `static/ui/` are public.
+Qdrant. Store gallery images in a private Cloudflare R2 bucket or on local
+disk. Only UI files under `static/ui/` are publicly mounted.
 
-## Upgrade from the password recovery version
+## Private Cloudflare R2 storage
 
-Starting point for the changed-files ZIP is commit `bf73218` on branch `work`.
-Stop the server, back up the current source, database, photo directory and
-Qdrant data, then activate your existing virtual environment. Run from the
-folder containing `alembic.ini`. The ZIP overwrites changed project files.
-Review local edits before extracting. Keep your existing `.env`.
+Follow the [R2 setup and migration guide](R2_SETUP.md) for the current
+release. The default remains local until the R2 wizard verifies access.
+Stop the app, back up your database and uploads, install the updated
+requirements, then apply the included Alembic revision `e9e8f16b2d37`.
+Use `python -m app.r2_setup` to configure a new private bucket after
+activating R2. Run `python -m app.r2_migrate plan` before copying data.
+
+In R2 mode browsers upload directly and follow short-lived signed links
+after membership checks. PostgreSQL holds stable object references. The
+face scanner still needs read access to each image. Local deletion after
+migration requires a separate verified prune command. Review Cloudflare
+billing and participant consent before activation.
+
+## Benchmarks
+
+[Reproduce the tests](benchmarks/README.md) · [Sample report and charts](benchmarks/RESULTS.md)
+
+On a shared Linux CPU runner with a two-core quota and one Uvicorn worker,
+25 application tests passed with **84.66% statement coverage**. The table
+summarises one controlled run on commit `ebbc6b1`.
+
+| Workload | Measured result |
+| --- | --- |
+| 100 warm owner searches over 25 JPEG variants of one public portrait | 1.54 s median, 2.10 s p95 over local HTTP |
+| Warm batch of 24 images from upload through indexing | 0.596 images/s |
+| Embedded Qdrant with 10,000 synthetic points, 8,000 in the selected event | 163.06 ms p95 over 100 queries |
+| Locust, authenticated GET /my-events, 10 concurrent sessions for 15 s | 100.05 successful requests/s, 0 failures in 1,501 requests |
+
+The load test covers the event list. Face search was measured separately.
+The fixture measures performance only. Use the private labelled evaluation
+before reporting precision, recall, F1 or a tuned threshold.
+
+## Upgrade an existing installation
+
+Stop the server and back up the current source, PostgreSQL database, uploads
+and Qdrant data. Keep your existing `.env`. After updating the source, activate
+your virtual environment and run these commands from the repository root.
+For a new database, see [Fresh installation](#fresh-installation).
 
 ```bash
-unzip -o ~/Downloads/GrabPic-shared-events-update.zip
+python -m pip install -r requirements.txt
 python -m alembic current
 python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
-Skip extraction if you already have the latest source. No new runtime
-dependencies are needed for this update. No frontend build step is required.
-A fresh installation is covered below. Revision `cfd74624a5bc` follows
-`bfc5aa4e9298`. It assigns previous uploads to the event owner and adds
-a cleanup table. Membership and invitation tables already exist at
-`a90461b82ced`. If you have a different migration history, reconcile it
-before applying the update. Do not stamp over an unknown schema.
+Revision `cfd74624a5bc` assigns earlier uploads to event owners and adds a
+cleanup table. Revision `e9e8f16b2d37` adds upload reservations. If your
+migration history differs, reconcile it before upgrading. Do not stamp
+over an unknown schema.
 
 Open http://127.0.0.1:8000/auth/register to create an account. New passwords
 are 8–12 characters. Registration signs you in. Returning users can open
@@ -61,8 +92,8 @@ confirm permanent deletion. Removing a selection deletes the database rows
 and prevents further access through the app. Copies people already downloaded
 are outside the app's control.
 
-GrabPic records pending file paths and vector IDs in the same transaction.
-It then removes the files and Qdrant points immediately. If cleanup fails or
+GrabPic records pending storage keys and vector IDs in the same transaction.
+It then attempts local or R2 deletion and Qdrant cleanup. If cleanup fails or
 the server stops mid-operation, fix storage access, stop the server if using
 embedded Qdrant, then run the following from the same environment.
 
@@ -71,8 +102,8 @@ python -m app.services.photo_cleanup
 ```
 
 The command only retries already committed deletions. Drain the queue before
-downgrading. A downgrade to the previous release drops uploader attribution
-and pending cleanup records.
+downgrading. Downgrading past
+`cfd74624a5bc` drops uploader attribution and pending cleanup records.
 
 ### Forgot password
 
@@ -126,20 +157,12 @@ attempt uses implicit TLS on port 465. No message is automatically resubmitted.
 If delivery fails, check the server log for the error type and retry after one
 minute. The application never prints reset links.
 
-### Access events from the old demo account
+### Retired demo accounts
 
-Old users keep their events. They cannot sign in until a trusted local
-administrator sets a password. To keep using your old demo account, run
-this once after the upgrade, replacing the address if you previously set
-`DEFAULT_USER_EMAIL`. Use the old address on the sign-in page.
-
-```bash
-python -m app.set_legacy_password demo@example.com
-```
-
-The command prompts privately and only works on an existing user with a
-null password hash. It cannot reset passwords or transfer events. Avoid
-creating a new account with the old email address.
+Pre-authentication accounts with a null password hash retain their email and
+ownership of existing events. They cannot sign in, use old sessions, reset a
+password or be activated through registration. Their photos and face vectors
+remain in place. Accounts that already have a password are unaffected.
 
 ### Security and testing
 
@@ -149,7 +172,7 @@ HTTPS requests set Secure automatically. Set `SESSION_COOKIE_SECURE=true`
 in HTTPS deployments and configure trusted proxy forwarding for the public
 scheme and host. Browser POSTs need a matching Origin or Referer. For
 scripted form requests send an Origin matching the server URL and keep cookies.
-Serve photos through FastAPI. Never expose the upload directory via a proxy.
+Authorize photo access through FastAPI. Keep R2 private and never expose the upload directory via a proxy.
 Add login and per-IP request throttling before public deployment. Registration
 does not yet verify email ownership.
 
@@ -158,7 +181,8 @@ The suite uses transaction rollback and temporary uploads. It mocks face
 indexing and checks access to search, without downloading models.
 
 ```bash
-python -m pip install httpx
+python -m pip install -r requirements-test.txt
+export STORAGE_BACKEND=local
 python -m alembic upgrade head
 python -m unittest discover -s tests -v
 ```

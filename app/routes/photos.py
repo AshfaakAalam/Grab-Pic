@@ -24,7 +24,8 @@ from app.schemas.event import EventDetailResponse
 from app.services.face_pipeline import index_photos
 from app.services.face_recognition import FaceAnalyzer
 from app.services.photo_cleanup import finish_cleanup
-from app.services.storage import LocalStorage
+from app.services.r2 import R2Storage
+from app.services.storage import LocalStorage, StorageError
 from app.services.uploads import InvalidUpload, clean_filename, validate_image
 from app.services.vector_store import VectorStore
 
@@ -39,6 +40,7 @@ def _render_upload_page(
     errors: list[str] | None = None,
     status_code: int = 200,
     max_mb: int,
+    direct: bool = False,
 ):
     return templates.TemplateResponse(
         request,
@@ -48,6 +50,7 @@ def _render_upload_page(
             "success": success,
             "is_owner": event.user_id == request.state.user.id,
             "max_mb": max_mb,
+            "direct": direct,
             "errors": errors or [],
         },
         status_code=status_code,
@@ -81,7 +84,7 @@ def upload_page(
         else []
     )
     return _render_upload_page(request, event, success=success, errors=errors,
-                               max_mb=settings.max_upload_size_mb)
+                               max_mb=settings.max_upload_size_mb, direct=settings.storage_backend == "r2")
 
 
 @router.post("/upload/{event_id}", name="upload_photo_submit")
@@ -98,6 +101,8 @@ def upload_photos(
     analyzer: FaceAnalyzer = Depends(get_face_analyzer),
     store: VectorStore = Depends(get_vector_store),
 ):
+    if isinstance(storage, R2Storage):
+        raise HTTPException(409, "Refresh the gallery to upload directly.")
     saved_keys: list[str] = []
     new_photos: list[Photo] = []
     errors: list[str] = []
@@ -173,6 +178,14 @@ def event_photo(
     photo = db.scalar(select(Photo).join(Event).where(Photo.id == photo_id, event_access(user.id)))
     if photo is None:
         raise HTTPException(404, "Photo not found.")
+    if photo.storage_key.startswith("r2://"):
+        if not isinstance(storage, R2Storage):
+            raise HTTPException(503, "Photo storage unavailable.")
+        try:
+            signed = storage.link(photo.storage_key, photo.original_filename if download else None)
+        except StorageError:
+            raise HTTPException(503, "Photo storage unavailable.") from None
+        return RedirectResponse(signed, status_code=307, headers={"Referrer-Policy": "no-referrer"})
     path = storage.full_path(photo.storage_key)
     if not path.is_file():
         raise HTTPException(404, "Photo not found.")
@@ -200,7 +213,14 @@ def delete_photos(
     if len(keys) != len(ids):
         raise HTTPException(404, "Some selected photos are no longer in this event.")
     faces = db.scalars(select(PhotoFace.face_id).where(PhotoFace.photo_id.in_(ids)))
-    batch = PhotoCleanup(storage_keys=list(keys), face_ids=[str(face) for face in faces])
+    cleanup_keys = list(keys)
+    # While migrating, the old verified copy may still be on the laptop.
+    if isinstance(storage, R2Storage):
+        prefix = storage.prefix + "grabpic/legacy/"
+        cleanup_keys.extend(k[len(prefix):] for k in keys if k.startswith(prefix))
+    elif any(k.startswith("r2://") for k in keys):
+        raise HTTPException(503, "Configure R2 before deleting remote photos.")
+    batch = PhotoCleanup(storage_keys=cleanup_keys, face_ids=[str(face) for face in faces])
     db.add(batch)
     db.execute(delete(Photo).where(Photo.event_id == event.id, Photo.id.in_(ids)))
     db.commit()

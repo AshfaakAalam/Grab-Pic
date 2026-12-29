@@ -1,7 +1,9 @@
+import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import HttpUrl, SecretStr, field_validator
+from pydantic import HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -14,6 +16,7 @@ class Settings(BaseSettings):
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     # Required: the app refuses to start without it. No default on purpose.
@@ -22,6 +25,25 @@ class Settings(BaseSettings):
     sql_echo: bool = False
     upload_dir: Path = BASE_DIR / "static" / "uploads"
     max_upload_size_mb: int = 10
+
+    storage_backend: Literal["local", "r2"] = "local"
+    r2_budget_bytes: int = 8_000_000_000
+    r2_account_id: str = ""
+    r2_bucket: str = ""
+    r2_access_key_id: SecretStr = SecretStr("")
+    r2_secret_access_key: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def validate_storage(self):
+        if self.storage_backend == "r2":
+            if not re.fullmatch(r"[a-f0-9]{32}", self.r2_account_id):
+                raise ValueError("R2_ACCOUNT_ID must be the 32-character Cloudflare account ID")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", self.r2_bucket):
+                raise ValueError("Set R2_BUCKET to a valid dedicated private R2 bucket")
+            if not all(x.get_secret_value().strip() for x in
+                       (self.r2_access_key_id, self.r2_secret_access_key)):
+                raise ValueError("R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are required")
+        return self
 
     session_cookie_secure: bool = False  # Set true behind HTTPS-only proxies.
 

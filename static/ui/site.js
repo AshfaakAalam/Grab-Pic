@@ -98,7 +98,12 @@ all('form[data-busy]').forEach(form => {
         input.files = files;
         input.onchange();
     };
-    form.onsubmit = () => {
+    form.onsubmit = event => {
+        if (form.dataset.direct) {
+            event.preventDefault();
+            uploadDirect(form, input);
+            return;
+        }
         const button = one('button[type=submit]', form);
         button.textContent = form.dataset.busy;
         button.disabled = true;
@@ -304,3 +309,58 @@ if (viewer) {
     });
 }
 one('#results')?.scrollIntoView({block: 'nearest'});
+
+// Only metadata goes through the app. Presigned URLs stay in this function.
+async function uploadDirect(form, input) {
+    const button = one('button[type=submit]', form);
+    if (button.disabled || !input.files.length) return;
+    const status = one('[data-progress]', form);
+    const files = [...input.files];
+    const endpoint = form.dataset.direct;
+    const failed = [];
+    const queue = files.values();
+    let completed = 0;
+    button.disabled = input.disabled = true;
+    status.hidden = false;
+    async function post(path, data) {
+        const response = await fetch(path, {
+            method: 'POST', redirect: 'error', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            body: JSON.stringify(data)
+        });
+        if (!response.ok) throw new Error('Request rejected');
+        return response.json();
+    }
+    status.textContent = 'Uploading ' + files.length + ' photos…';
+    async function send(file) {
+        try {
+            const ticket = await post(endpoint, {
+                filename: file.name, content_type: file.type, size: file.size
+            });
+            const put = await fetch(ticket.url, {
+                method: 'PUT', body: file, credentials: 'omit', redirect: 'error',
+                referrerPolicy: 'no-referrer',
+                headers: {'Content-Type': file.type, 'If-None-Match': '*'}
+            });
+            if (!put.ok) throw new Error('Upload failed');
+            await post(endpoint + '/' + ticket.id + '/complete', {});
+        } catch {
+            failed.push(file.name);
+        }
+        status.textContent = (++completed) + ' of ' + files.length + ' processed';
+    }
+    // Three simultaneous uploads keep the browser responsive on larger albums.
+    async function worker() {
+        for (const file of queue) await send(file);
+    }
+    await Promise.all(Array.from({length: Math.min(3, files.length)}, worker));
+    if (!failed.length) {
+        location.assign(form.action + '?uploaded=' + files.length);
+        return;
+    }
+    status.textContent = (files.length - failed.length) + ' confirmed. Could not confirm: ' +
+        failed.join(', ') + '. Refresh the album before retrying. Check file type, size and connection.';
+    input.value = '';
+    input.onchange();
+    button.disabled = input.disabled = false;
+}
