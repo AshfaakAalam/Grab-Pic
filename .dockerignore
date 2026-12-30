@@ -1,0 +1,13 @@
+# Only include runtime files. Never send local uploads, models, databases or .env.
+**
+!requirements.txt
+!alembic.ini
+!migrations/**/*.py
+!migrations/script.py.mako
+!app/**/*.py
+!templates/**/*.html
+!static/ui/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+static/uploads/
