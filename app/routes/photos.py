@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import DELETE, PHOTO, UPLOAD, charge
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import Event, Photo, PhotoCleanup, PhotoFace, User
@@ -20,6 +21,7 @@ from app.dependencies import (
     get_storage,
     get_vector_store,
 )
+from app.rate_limits import by_user
 from app.schemas.event import EventDetailResponse
 from app.services.face_pipeline import index_photos
 from app.services.face_recognition import FaceAnalyzer
@@ -103,6 +105,11 @@ def upload_photos(
 ):
     if isinstance(storage, R2Storage):
         raise HTTPException(409, "Refresh the gallery to upload directly.")
+    # In local mode one multipart request may contain many photos.
+    count = sum(1 for f in photos or [] if not isinstance(f, str) and f.filename)
+    if request.state.limiter is not None and count > UPLOAD.capacity:
+        raise HTTPException(413, f"Upload at most {UPLOAD.capacity} photos per batch.")
+    charge(request, UPLOAD, "user", request.state.user.id, max(count, 1))
     saved_keys: list[str] = []
     new_photos: list[Photo] = []
     errors: list[str] = []
@@ -167,7 +174,7 @@ def upload_photos(
     )
 
 
-@router.get("/photos/{photo_id}")
+@router.get("/photos/{photo_id}", dependencies=[by_user(PHOTO)])
 def event_photo(
     photo_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
     download: bool = False,
@@ -193,7 +200,7 @@ def event_photo(
                         filename=photo.original_filename if download else None)
 
 
-@router.post("/events/{event_id}/photos/delete")
+@router.post("/events/{event_id}/photos/delete", dependencies=[by_user(DELETE)])
 def delete_photos(
     request: Request,
     photo_ids: Annotated[list[int], Form()],

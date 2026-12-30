@@ -35,7 +35,7 @@ unset PGUSER PGHOST PGDATABASE PGSERVICE PGSERVICEFILE
 initdb -D "$work/db" --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --no-locale >/dev/null
 pg_ctl -D "$work/db" -o "-c listen_addresses='' -c unix_socket_directories=$work" -l "$work/postgres.log" -w start >/dev/null
 export DATABASE_URL="postgresql+psycopg:///postgres?host=$work"
-export STORAGE_BACKEND=local
+export STORAGE_BACKEND=local REDIS_URL=""  # Isolate performance runs from live counters.
 export UPLOAD_DIR="$work/uploads" QDRANT_PATH="$work/qdrant" QDRANT_URL='' QDRANT_API_KEY='' QDRANT_COLLECTION=grabpic_faces
 export APP_BASE_URL=http://127.0.0.1:8000 SESSION_COOKIE_SECURE=false MAX_UPLOAD_SIZE_MB=10 SQL_ECHO=false
 export SMTP_HOST='' SMTP_FROM='' SMTP_PASSWORD='' SMTP_USERNAME='' SMTP_PORT=587

@@ -22,3 +22,6 @@ qdrant-client>=1.9
 boto3>=1.37,<2
 requests>=2.32,<3
 python-dotenv>=1,<2
+
+# Shared rate limits
+redis>=5.2,<7

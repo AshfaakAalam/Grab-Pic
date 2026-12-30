@@ -21,6 +21,10 @@ from app.services.storage import LocalStorage
 
 class AuthTests(unittest.TestCase):
     def setUp(self):
+        # Never consume a developer's configured Redis quota in fixture setup.
+        limiter = patch("app.main.get_limiter", return_value=None)
+        limiter.start()
+        self.addCleanup(limiter.stop)
         connection = engine.connect()
         self.addCleanup(connection.close)
         transaction = connection.begin()

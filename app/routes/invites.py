@@ -12,10 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import token_hash
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import INVITE
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import Event, EventInvite, EventMember, User
 from app.dependencies import get_current_user, get_owned_event, optional_user
+from app.rate_limits import by_user
 from app.routes.auth import secure_cookie
 
 router = APIRouter()
@@ -45,7 +47,7 @@ def revoke_links(db: Session, event: Event):
     db.execute(delete(EventInvite).where(EventInvite.event_id == event.id))
 
 
-@router.post("/events/{event_id}/invite")
+@router.post("/events/{event_id}/invite", dependencies=[by_user(INVITE)])
 def issue_invite(
     request: Request,
     event: Event = Depends(get_owned_event),

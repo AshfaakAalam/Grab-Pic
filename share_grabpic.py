@@ -112,7 +112,10 @@ def stop_tunnel(process):
 
 def demo_app(app, origin, code):
     """Protect all demo routes, including registration, without changing the regular app."""
+    from starlette.concurrency import run_in_threadpool
+    from starlette.exceptions import HTTPException
     from starlette.requests import Request
+    from app.core.rate_limit import DEMO_UNLOCK, client_ip, get_limiter
     from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 
     ticket = secrets.token_urlsafe(32)
@@ -138,6 +141,13 @@ def demo_app(app, origin, code):
         elif request.url.scheme != "https":
             response = RedirectResponse(origin + request.url.path, 307) if request.method == "GET" else PlainTextResponse("HTTPS required.", 403)
         elif request.url.path == "/_demo/unlock" and request.method == "POST":
+            limiter = get_limiter()
+            if limiter is not None:
+                try:
+                    await run_in_threadpool(limiter.check, DEMO_UNLOCK, "ip", client_ip(request))
+                except HTTPException as exc:
+                    response = PlainTextResponse(exc.detail, exc.status_code, headers={**headers, **exc.headers})
+                    return await response(scope, receive, send)
             if await valid_code(request):
                 response = PlainTextResponse("OK", headers=headers)
                 response.set_cookie(COOKIE, ticket, secure=True, httponly=True, samesite="lax", path="/")
@@ -181,6 +191,7 @@ document.querySelector('#gate').onsubmit=async e=>{
   try {
     const result=await fetch('/_demo/unlock',{method:'POST',body:code});
     if(result.ok) location.reload();
+    else if(result.headers.has('Retry-After')) msg.textContent='Please try again in '+result.headers.get('Retry-After')+' seconds.';
     else msg.textContent='Check the code with your host and try again.';
   } catch {msg.textContent='Could not connect. Ask your host if the demo is still running.'}
 };

@@ -1,7 +1,7 @@
 """Access, data isolation and deletion tests using PostgreSQL and in-memory Qdrant."""
 import re
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -10,7 +10,7 @@ from uuid import uuid4
 import numpy as np
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.auth import token_hash
@@ -26,6 +26,10 @@ from app.services.vector_store import VectorStore, VectorStoreError
 
 class SharedEventTests(unittest.TestCase):
     def setUp(self):
+        # Never consume a developer's configured Redis quota in fixture setup.
+        limiter = patch("app.main.get_limiter", return_value=None)
+        limiter.start()
+        self.addCleanup(limiter.stop)
         connection = engine.connect()
         self.addCleanup(connection.close)
         transaction = connection.begin()
@@ -212,7 +216,8 @@ class SharedEventTests(unittest.TestCase):
         self.assertEqual(guest.post("/join/confirm", data={"event_id": self.event_id}).status_code, 410)
         latest = self.issue()
         invite = self.db.get(EventInvite, token_hash(latest))
-        invite.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        # PostgreSQL now() is fixed at the start of the test transaction.
+        invite.expires_at = self.db.scalar(select(func.now())) - timedelta(seconds=1)
         self.db.commit()
         self.assertEqual(guest.post("/join", data={"token": latest}).status_code, 410)
         self.assertEqual(guest.get(self.gallery).status_code, 404)

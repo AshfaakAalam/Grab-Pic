@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import HttpUrl, SecretStr, field_validator, model_validator
+from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -21,6 +21,9 @@ class Settings(BaseSettings):
 
     # Required: the app refuses to start without it. No default on purpose.
     database_url: str
+
+    redis_url: SecretStr = SecretStr("")
+    face_search_concurrency: int = Field(default=2, ge=1)
 
     sql_echo: bool = False
     upload_dir: Path = BASE_DIR / "static" / "uploads"

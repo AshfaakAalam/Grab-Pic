@@ -9,12 +9,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import COMPLETE, UPLOAD
 from app.db.database import get_db
 from app.db.models import Event, PendingUpload, Photo, PhotoCleanup, User
 from app.dependencies import (
     event_access, get_current_user, get_face_analyzer, get_session_factory,
     get_storage, get_vector_store,
 )
+from app.rate_limits import by_user
 from app.services.face_pipeline import index_photos
 from app.services.photo_cleanup import finish_cleanup
 from app.services.r2 import PUT_TTL, R2Storage, incoming
@@ -38,7 +40,7 @@ def allowed_event(event_id: int, user: User = Depends(get_current_user),
     return event_id
 
 
-@router.post("")
+@router.post("", dependencies=[by_user(UPLOAD)])
 def begin(data: UploadRequest, event: int = Depends(allowed_event),
           user: User = Depends(get_current_user), db: Session = Depends(get_db),
           settings: Settings = Depends(get_settings), storage: R2Storage = Depends(get_storage)):
@@ -68,7 +70,7 @@ def begin(data: UploadRequest, event: int = Depends(allowed_event),
     return {"id": ticket.id, "url": url}
 
 
-@router.post("/{ticket_id}/complete", status_code=201)
+@router.post("/{ticket_id}/complete", status_code=201, dependencies=[by_user(COMPLETE)])
 def complete(ticket_id: UUID, tasks: BackgroundTasks, event: int = Depends(allowed_event),
              user: User = Depends(get_current_user), db: Session = Depends(get_db),
              storage: R2Storage = Depends(get_storage), sessions=Depends(get_session_factory),

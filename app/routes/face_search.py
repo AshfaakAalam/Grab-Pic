@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import SEARCH
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import FACE_DONE, FACE_FAILED, FACE_PENDING, Event, Photo, PhotoFace
@@ -17,6 +18,7 @@ from app.dependencies import (
     get_storage,
     get_vector_store,
 )
+from app.rate_limits import by_user, limit_rescan, search_slot
 from app.schemas.event import EventDetailResponse
 from app.schemas.photo import PhotoMatchResponse, PhotoResponse
 from app.services.face_pipeline import find_matching_photos, index_photos
@@ -88,7 +90,8 @@ def find_me_page(
     return _render(request, event, settings, db, store)
 
 
-@router.post("/events/{event_id}/find-me", name="find_me_submit")
+@router.post("/events/{event_id}/find-me", name="find_me_submit",
+             dependencies=[by_user(SEARCH), Depends(search_slot)])
 def find_me(
     request: Request,
     reference: Annotated[UploadFile | str | None, File()] = None,
@@ -143,7 +146,8 @@ def find_me(
     return _render(request, event, settings, db, store, results=results, weaker=weaker)
 
 
-@router.post("/events/{event_id}/reindex-faces", name="reindex_faces")
+@router.post("/events/{event_id}/reindex-faces", name="reindex_faces",
+             dependencies=[Depends(limit_rescan)])
 def reindex_faces(
     request: Request,
     background_tasks: BackgroundTasks,

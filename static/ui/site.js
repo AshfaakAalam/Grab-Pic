@@ -3,6 +3,20 @@
 const one = (selector, root = document) => root.querySelector(selector);
 const all = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+const retryNotice = one('[data-retry-after]');
+if (retryNotice) {
+    const deadline = Date.now() + Number(retryNotice.dataset.retryAfter) * 1000;
+    const timer = setInterval(() => {
+        const left = Math.ceil((deadline - Date.now()) / 1000);
+        if (left <= 0) {
+            clearInterval(timer);
+            retryNotice.textContent = 'You can try again now.';
+        } else {
+            retryNotice.textContent = 'Try again in ' + left + (left === 1 ? ' second.' : ' seconds.');
+        }
+    }, 1000);
+}
+
 const prepare = one('#prepare');
 if (prepare) {
     const token = location.hash.slice(1);
@@ -323,13 +337,24 @@ async function uploadDirect(form, input) {
     button.disabled = input.disabled = true;
     status.hidden = false;
     async function post(path, data) {
-        const response = await fetch(path, {
-            method: 'POST', redirect: 'error', credentials: 'same-origin',
-            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
-            body: JSON.stringify(data)
-        });
-        if (!response.ok) throw new Error('Request rejected');
-        return response.json();
+        // A 429 means the app rejected this step before running it. Retry only
+        // that POST, never the R2 transfer or an ambiguous network failure.
+        const deadline = Date.now() + 60000;
+        for (;;) {
+            const response = await fetch(path, {
+                method: 'POST', redirect: 'error', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                body: JSON.stringify(data)
+            });
+            if (response.ok) return response.json();
+            if (response.status !== 429) throw new Error('Request rejected');
+            const seconds = Number(response.headers.get('Retry-After'));
+            if (!Number.isInteger(seconds) || seconds < 1 || Date.now() + seconds * 1000 > deadline) {
+                throw new Error('Upload limit reached');
+            }
+            status.textContent = 'Upload paused. Retrying in ' + seconds + 's…';
+            await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+        }
     }
     status.textContent = 'Uploading ' + files.length + ' photos…';
     async function send(file) {
