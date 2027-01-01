@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import COOKIE_NAME, password_hasher, token_hash
 from app.core.config import Settings, get_settings
 from app.db.database import engine, get_db
-from app.db.models import LoginSession, Photo, User
+from app.db.models import Event, LoginSession, Photo, User
 from app.dependencies import get_storage
 from app.main import app
 from app.services.storage import LocalStorage
@@ -21,6 +21,10 @@ from app.services.storage import LocalStorage
 
 class AuthTests(unittest.TestCase):
     def setUp(self):
+        # Never consume a developer's configured Redis quota in fixture setup.
+        limiter = patch("app.main.get_limiter", return_value=None)
+        limiter.start()
+        self.addCleanup(limiter.stop)
         connection = engine.connect()
         self.addCleanup(connection.close)
         transaction = connection.begin()
@@ -95,6 +99,26 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(other.post("/auth/register", data=legacy).status_code, 409)
         self.assertEqual(other.post("/auth/login", data=legacy).status_code, 401)
         self.assertNotIn(COOKIE_NAME, other.cookies)
+
+    def test_passwordless_owner_keeps_event_but_cannot_use_old_session_or_reset_link(self):
+        self.configure_mail()
+        self.register()
+        guest = self.browser()
+        token = self.request_link(guest)
+        user = self.db.scalar(select(User).where(User.email == self.credentials["email"]))
+        event = Event(user_id=user.id, name="Archived gathering")
+        self.db.add(event)
+        user.password_hash = None
+        self.db.commit()
+
+        self.assertEqual(self.client.get("/my-events").status_code, 401)
+        self.assertEqual(self.client.get(f"/upload/{event.id}").status_code, 401)
+        fields = {"token": token, "password": "NewTest1234!", "confirm_password": "NewTest1234!"}
+        self.assertEqual(guest.post("/auth/reset-password", data=fields).status_code, 400)
+        self.db.refresh(user)
+        self.db.refresh(event)
+        self.assertIsNone(user.password_hash)
+        self.assertEqual(event.user_id, user.id)
 
     def test_session_rotation_and_expiry(self):
         self.register()

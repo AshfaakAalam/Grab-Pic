@@ -3,6 +3,20 @@
 const one = (selector, root = document) => root.querySelector(selector);
 const all = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+const retryNotice = one('[data-retry-after]');
+if (retryNotice) {
+    const deadline = Date.now() + Number(retryNotice.dataset.retryAfter) * 1000;
+    const timer = setInterval(() => {
+        const left = Math.ceil((deadline - Date.now()) / 1000);
+        if (left <= 0) {
+            clearInterval(timer);
+            retryNotice.textContent = 'You can try again now.';
+        } else {
+            retryNotice.textContent = 'Try again in ' + left + (left === 1 ? ' second.' : ' seconds.');
+        }
+    }, 1000);
+}
+
 const prepare = one('#prepare');
 if (prepare) {
     const token = location.hash.slice(1);
@@ -98,7 +112,12 @@ all('form[data-busy]').forEach(form => {
         input.files = files;
         input.onchange();
     };
-    form.onsubmit = () => {
+    form.onsubmit = event => {
+        if (form.dataset.direct) {
+            event.preventDefault();
+            uploadDirect(form, input);
+            return;
+        }
         const button = one('button[type=submit]', form);
         button.textContent = form.dataset.busy;
         button.disabled = true;
@@ -265,6 +284,64 @@ all('[data-filter]').forEach(tab => tab.onclick = () => {
     if (select) select.hidden = !tiles().length;
 });
 
+// Acquire signed URLs only for nearby images with a free transfer slot.
+// A failed image does not hold up the queue or require reloading the page.
+function loadGalleryPreviews(images) {
+    const waiting = new Set();
+    let running = 0;
+    const observer = 'IntersectionObserver' in window
+        ? new IntersectionObserver(entries => {
+            for (const e of entries) {
+                if (e.isIntersecting) waiting.add(e.target);
+                else waiting.delete(e.target);
+            }
+            pump();
+        }, {rootMargin: '450px 0px'}) : null;
+
+    function pump() {
+        while (waiting.size && running < 3) {
+            const image = waiting.values().next().value;
+            waiting.delete(image);
+            observer?.unobserve(image);
+            running++;
+            const finish = ok => {
+                clearTimeout(timeout);
+                image.onload = image.onerror = null;
+                running--;
+                if (!ok) {
+                    image.removeAttribute('src');
+                    const tries = Number(image.dataset.tries || 0);
+                    if (tries < 2) {
+                        image.dataset.tries = String(tries + 1);
+                        setTimeout(() => schedule(image), 1500 * (tries + 1));
+                    } else {
+                        const button = one('.retry-preview', image.closest('.tile') || image.parentElement);
+                        if (button) {
+                            button.hidden = false;
+                            button.onclick = () => {
+                                button.hidden = true;
+                                image.dataset.tries = '0';
+                                schedule(image);
+                            };
+                        }
+                    }
+                }
+                pump();
+            };
+            const timeout = setTimeout(() => finish(false), 60000);
+            image.onload = () => finish(true);
+            image.onerror = () => finish(false);
+            image.src = image.dataset.preview;
+        }
+    }
+    function schedule(image) {
+        if (observer) observer.observe(image);
+        else { waiting.add(image); pump(); }
+    }
+    images.forEach(schedule);
+}
+loadGalleryPreviews(all('img[data-preview]'));
+
 const viewer = one('#viewer');
 if (viewer) {
     let current = 0;
@@ -273,7 +350,7 @@ if (viewer) {
         current = (index + items.length) % items.length;
         const tile = items[current];
         const image = one('img', tile);
-        one('#focused').src = image.src;
+        one('#focused').src = one('.open-photo', tile).href;
         one('#focused').alt = image.alt;
         one('#filename').textContent = image.alt;
         one('#position').textContent = (current + 1) + ' / ' + items.length;
@@ -304,3 +381,69 @@ if (viewer) {
     });
 }
 one('#results')?.scrollIntoView({block: 'nearest'});
+
+// Only metadata goes through the app. Presigned URLs stay in this function.
+async function uploadDirect(form, input) {
+    const button = one('button[type=submit]', form);
+    if (button.disabled || !input.files.length) return;
+    const status = one('[data-progress]', form);
+    const files = [...input.files];
+    const endpoint = form.dataset.direct;
+    const failed = [];
+    const queue = files.values();
+    let completed = 0;
+    button.disabled = input.disabled = true;
+    status.hidden = false;
+    async function post(path, data) {
+        // A 429 means the app rejected this step before running it. Retry only
+        // that POST, never the R2 transfer or an ambiguous network failure.
+        const deadline = Date.now() + 60000;
+        for (;;) {
+            const response = await fetch(path, {
+                method: 'POST', redirect: 'error', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                body: JSON.stringify(data)
+            });
+            if (response.ok) return response.json();
+            if (response.status !== 429) throw new Error('Request rejected');
+            const seconds = Number(response.headers.get('Retry-After'));
+            if (!Number.isInteger(seconds) || seconds < 1 || Date.now() + seconds * 1000 > deadline) {
+                throw new Error('Upload limit reached');
+            }
+            status.textContent = 'Upload paused. Retrying in ' + seconds + 's…';
+            await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+        }
+    }
+    status.textContent = 'Uploading ' + files.length + ' photos…';
+    async function send(file) {
+        try {
+            const ticket = await post(endpoint, {
+                filename: file.name, content_type: file.type, size: file.size
+            });
+            const put = await fetch(ticket.url, {
+                method: 'PUT', body: file, credentials: 'omit', redirect: 'error',
+                referrerPolicy: 'no-referrer',
+                headers: {'Content-Type': file.type, 'If-None-Match': '*'}
+            });
+            if (!put.ok) throw new Error('Upload failed');
+            await post(endpoint + '/' + ticket.id + '/complete', {});
+        } catch {
+            failed.push(file.name);
+        }
+        status.textContent = (++completed) + ' of ' + files.length + ' processed';
+    }
+    // Three simultaneous uploads keep the browser responsive on larger albums.
+    async function worker() {
+        for (const file of queue) await send(file);
+    }
+    await Promise.all(Array.from({length: Math.min(3, files.length)}, worker));
+    if (!failed.length) {
+        location.assign(form.action + '?uploaded=' + files.length);
+        return;
+    }
+    status.textContent = (files.length - failed.length) + ' confirmed. Could not confirm: ' +
+        failed.join(', ') + '. Refresh the album before retrying. Check file type, size and connection.';
+    input.value = '';
+    input.onchange();
+    button.disabled = input.disabled = false;
+}

@@ -15,7 +15,7 @@ def finish_cleanup(db: Session, batch: PhotoCleanup, storage: LocalStorage, stor
     complete = True
     for key in batch.storage_keys:
         try:
-            storage.full_path(key).unlink(missing_ok=True)
+            storage.remove(key)
         except (OSError, ValueError):
             logger.exception("Could not delete file in batch %s", batch.id)
             complete = False
@@ -34,9 +34,9 @@ def finish_cleanup(db: Session, batch: PhotoCleanup, storage: LocalStorage, stor
 def retry_pending():
     from app.core.config import get_settings
     from app.db.database import SessionLocal
-    from app.dependencies import get_vector_store
+    from app.dependencies import get_storage, get_vector_store
 
-    storage = LocalStorage(get_settings().upload_dir)
+    storage = get_storage(get_settings())
     store = get_vector_store()
     with SessionLocal() as db:
         batches = db.scalars(select(PhotoCleanup)).all()

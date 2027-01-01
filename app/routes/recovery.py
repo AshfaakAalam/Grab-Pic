@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import COOKIE_NAME, password_hasher, token_hash, validate_password
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import FORGOT, RESET, charge
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import LoginSession, User
+from app.rate_limits import by_ip
 from app.routes.auth import normalized_email, secure_cookie
 from app.services.reset_email import RESET_LIFETIME, send_reset_email
 
@@ -33,7 +35,7 @@ def forgot_password(request: Request):
     return page(request, "request")
 
 
-@router.post("/forgot-password")
+@router.post("/forgot-password", dependencies=[by_ip(FORGOT)])
 def request_reset(
     request: Request,
     background: BackgroundTasks,
@@ -49,6 +51,7 @@ def request_reset(
     except EmailNotValidError:
         return page(request, "request", status=400, error="Enter a valid email address.")
 
+    charge(request, FORGOT, "email", address)
     token = secrets.token_urlsafe(32)
     # One atomic update also enforces the cooldown across multiple workers.
     recipient = db.scalar(
@@ -72,7 +75,7 @@ def reset_password(request: Request):
     return page(request, "reset")
 
 
-@router.post("/reset-password")
+@router.post("/reset-password", dependencies=[by_ip(RESET)])
 def change_password(
     request: Request,
     token: Annotated[str, Form()] = "",

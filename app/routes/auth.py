@@ -18,10 +18,12 @@ from app.core.auth import (
     validate_password,
 )
 from app.core.config import get_settings
+from app.core.rate_limit import LOGIN, REGISTER, charge
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import LoginSession, User
 from app.dependencies import optional_user
+from app.rate_limits import by_ip
 
 router = APIRouter(prefix="/auth")
 
@@ -81,7 +83,7 @@ def normalized_email(value: str) -> str:
     return validate_email(value.strip(), check_deliverability=False).normalized.lower()
 
 
-@router.post("/register")
+@router.post("/register", dependencies=[by_ip(REGISTER)])
 def register(
     request: Request,
     email: Annotated[str, Form()] = "",
@@ -109,7 +111,7 @@ def register(
     return start_session(request, db, user_id)
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[by_ip(LOGIN)])
 def login(
     request: Request,
     email: Annotated[str, Form()] = "",
@@ -120,6 +122,8 @@ def login(
         address = normalized_email(email)
     except EmailNotValidError:
         address = None
+    if address:
+        charge(request, LOGIN, "email", address)
     # Serialize login with password changes so an old password cannot issue
     # a session immediately after a reset has revoked existing sessions.
     user = db.scalar(select(User).where(User.email == address).with_for_update()) if address else None

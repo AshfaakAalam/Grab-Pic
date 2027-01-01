@@ -28,11 +28,26 @@ def _error_page(request: Request, status_code: int, message: str):
     )
 
 
+def retry_response(request: Request, exc: StarletteHTTPException):
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+               **(exc.headers or {})}
+    if _wants_html(request):
+        return templates.TemplateResponse(
+            request, "error.html",
+            {"status_code": exc.status_code, "message": exc.detail,
+             "retry_after": headers["Retry-After"]},
+            status_code=exc.status_code, headers=headers,
+        )
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=headers)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Browsers get a friendly HTML page; API clients keep getting JSON."""
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException):
+        if exc.headers and "Retry-After" in exc.headers:
+            return retry_response(request, exc)
         if _wants_html(request):
             if exc.status_code == 401:
                 return RedirectResponse(request.url_for("login_page"), status_code=303)

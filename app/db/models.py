@@ -52,7 +52,7 @@ class User(TimestampMixin, Base):
     # unique=True creates a unique index, so no separate index is needed.
     email: Mapped[str] = mapped_column(String(320), unique=True)
 
-    # Legacy demo accounts stay locked until explicitly migrated by an administrator.
+    # A null hash keeps the original event owner on record without allowing sign-in.
     password_hash: Mapped[str | None] = mapped_column(String(255))
 
     reset_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
@@ -101,10 +101,11 @@ class Photo(TimestampMixin, Base):
     uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     original_filename: Mapped[str] = mapped_column(String(255))
     # Location of the bytes in whatever storage backend is used
-    # (local path today, S3/MinIO object key later). Unique per object.
+    # Relative local key or stable private r2://bucket/key. Never an expiring URL.
     storage_key: Mapped[str] = mapped_column(String(512), unique=True)
     content_type: Mapped[str] = mapped_column(String(100))
     file_size: Mapped[int] = mapped_column(BigInteger)
+    preview_size: Mapped[int | None] = mapped_column(BigInteger)
     # Where this photo is in the face-scanning pipeline (see FACE_* constants).
     face_status: Mapped[str] = mapped_column(
         String(20), default=FACE_PENDING, server_default=FACE_PENDING
@@ -119,7 +120,7 @@ class Photo(TimestampMixin, Base):
 
 
 class PhotoCleanup(Base):
-    """A committed removal can be retried even if Qdrant or the disk was offline."""
+    """A committed removal can be retried even if Qdrant, R2 or the disk was offline."""
 
     __tablename__ = "photo_cleanup"
 
@@ -169,4 +170,19 @@ class EventInvite(Base):
 
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class PendingUpload(Base):
+    """A one-time direct upload, scoped to the authenticated member and event."""
+
+    __tablename__ = "pending_uploads"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    event_id: Mapped[int] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    bucket: Mapped[str] = mapped_column(String(63))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(100))
+    file_size: Mapped[int] = mapped_column(BigInteger)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

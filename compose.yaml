@@ -1,0 +1,133 @@
+name: grabpic
+
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 20s
+  start_interval: 2s
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    ports:
+      - "127.0.0.1:${GRABPIC_PORT:-8000}:8000"
+    # Only pass settings intended for this container. Ignore host database URLs.
+    environment:
+      DATABASE_URL: postgresql+psycopg://grabpic@db:5432/grabpic
+      PGPASSWORD: ${GRABPIC_DB_PASSWORD:?Set GRABPIC_DB_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: http://qdrant:6333
+      # Internal face vectors must stay on the Compose network even behind a proxy.
+      NO_PROXY: localhost,127.0.0.1,::1,qdrant
+      no_proxy: localhost,127.0.0.1,::1,qdrant
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-grabpic_faces}
+      APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:${GRABPIC_PORT:-8000}}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUDGET_BYTES: ${R2_BUDGET_BYTES:-8000000000}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-10}
+      FACE_SEARCH_CONCURRENCY: ${FACE_SEARCH_CONCURRENCY:-2}
+      FACE_MODEL_NAME: ${FACE_MODEL_NAME:-buffalo_l}
+      FACE_DET_SIZE: ${FACE_DET_SIZE:-960}
+      FACE_MIN_DET_SCORE: ${FACE_MIN_DET_SCORE:-0.6}
+      FACE_MIN_SIZE_PX: ${FACE_MIN_SIZE_PX:-40}
+      FACE_MATCH_THRESHOLD: ${FACE_MATCH_THRESHOLD:-0.4}
+      FACE_REVIEW_THRESHOLD: ${FACE_REVIEW_THRESHOLD:-0.34}
+      FACE_SEARCH_LIMIT: ${FACE_SEARCH_LIMIT:-500}
+      SHOW_MATCH_SCORES: ${SHOW_MATCH_SCORES:-true}
+    volumes:
+      - models:/data/insightface
+      - uploads:/data/uploads
+    networks: [backend, default]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      # This asset bypasses rate limiting, so probes never spend a user's quota.
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ui/mark.svg', timeout=3).close()"]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_DB: grabpic
+      POSTGRES_PASSWORD: ${GRABPIC_DB_PASSWORD:?Set GRABPIC_DB_PASSWORD in .env}
+    configs:
+      - source: init_db
+        target: /docker-entrypoint-initdb.d/01-grabpic.sql
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U grabpic -d grabpic"]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    networks: [backend]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      <<: *health
+      test: ["CMD", "redis-cli", "ping"]
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - vectors:/qdrant/storage
+    healthcheck:
+      <<: *health
+      # The official image has Bash but no curl.
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/6333
+          printf 'GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          grep -q '^HTTP/1\.[01] 200 ' <&3
+
+configs:
+  # On first initialization, grant only the app role a network password.
+  # Local admin access remains available via "docker compose exec db psql -U postgres".
+  init_db:
+    content: |
+      \getenv app_password POSTGRES_PASSWORD
+      CREATE ROLE grabpic LOGIN PASSWORD :'app_password';
+      ALTER DATABASE grabpic OWNER TO grabpic;
+      ALTER ROLE postgres PASSWORD NULL;
+
+networks:
+  backend:
+    internal: true
+
+volumes:
+  postgres:
+  vectors:
+  redis:
+  uploads:
+  models:

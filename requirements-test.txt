@@ -1,0 +1,4 @@
+# Install alongside requirements.txt
+httpx>=0.27,<1
+pytest>=8,<10
+moto[s3]>=5,<6

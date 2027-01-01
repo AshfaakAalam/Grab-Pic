@@ -1,0 +1,11 @@
+/data/
+/runs/
+/private/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.gif
+*.npy
+*.npz
+*.onnx

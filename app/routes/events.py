@@ -6,10 +6,12 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import CREATE_EVENT
 from app.core.templating import templates
 from app.db.database import get_db
 from app.db.models import Event, Photo, User
 from app.dependencies import event_access, get_current_user, optional_user
+from app.rate_limits import by_user
 from app.schemas.event import EventCreate, EventResponse
 
 router = APIRouter()
@@ -54,7 +56,7 @@ def create_event_page(request: Request, user: User = Depends(get_current_user)):
     return templates.TemplateResponse(request, "event.html")
 
 
-@router.post("/create-event", name="create_event_submit")
+@router.post("/create-event", name="create_event_submit", dependencies=[by_user(CREATE_EVENT)])
 def create_event(
     request: Request,
     event_name: Annotated[str, Form()] = "",

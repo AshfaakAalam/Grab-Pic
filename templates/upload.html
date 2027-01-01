@@ -18,8 +18,13 @@
         <button type="button" class="close" data-close aria-label="Close">{{ icon('close') }}</button>
         <h2 id="upload-title">Upload photos</h2>
         <p>Everyone in this event can see and download these photos.</p>
-        <form method="post" action="/upload/{{ event.id }}" enctype="multipart/form-data" data-busy="Uploading…">
+        <form method="post" action="/upload/{{ event.id }}" enctype="multipart/form-data" data-busy="Uploading…" {% if direct %}data-direct="/events/{{ event.id }}/uploads"{% endif %}>
             {{ picker('photos', max_mb, true) }}
+            {% if direct %}
+            <small>Photos go to private cloud storage. GrabPic reads them for face search.</small>
+            <p data-progress role="status" hidden></p>
+            <noscript>Enable JavaScript for direct uploads.</noscript>
+            {% endif %}
             <button type="submit" class="btn">{{ icon('upload') }} Upload</button>
         </form>
     </dialog>

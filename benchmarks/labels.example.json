@@ -1,0 +1,24 @@
+{
+  "validation": {
+    "gallery": [
+      {"file": "validation/group.jpg", "people": ["p01", "p02"]},
+      {"file": "validation/p02.jpg", "people": ["p02"]},
+      {"file": "validation/venue.jpg", "people": []}
+    ],
+    "queries": [
+      {"file": "validation/selfie01.jpg", "person": "p01"},
+      {"file": "validation/selfie02.jpg", "person": "p02"}
+    ]
+  },
+  "test": {
+    "gallery": [
+      {"file": "test/group.jpg", "people": ["p03", "p04"]},
+      {"file": "test/p04.jpg", "people": ["p04"]},
+      {"file": "test/venue.jpg", "people": []}
+    ],
+    "queries": [
+      {"file": "test/selfie03.jpg", "person": "p03"},
+      {"file": "test/selfie04.jpg", "person": "p04"}
+    ]
+  }
+}
