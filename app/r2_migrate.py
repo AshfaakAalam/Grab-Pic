@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 
 from app.core.config import get_settings
 from app.db.models import PendingUpload, Photo
+from app.services.previews import preview_key
 from app.services.r2 import R2Storage, destination, incoming, storage_errors
 from app.services.storage import StorageError
 from app.services.uploads import detect_content_type
@@ -64,9 +65,11 @@ def move_one(db, storage, photo_id, mode):
         raise ValueError("Byte verification failed")
     if mode == "copy":
         photo.storage_key = remote
+        photo.preview_size = None  # Regenerate in the new bucket with app.services.previews.
     elif mode == "prune":
         if path.read_bytes() != data:
             raise ValueError("Local file changed")
+        storage.remove(preview_key(local))
         path.unlink()
     return True
 
@@ -98,7 +101,7 @@ def main():
     with SessionLocal() as db:
         local = ~Photo.storage_key.startswith("r2://")
         count, size = db.execute(select(func.count(Photo.id), func.sum(Photo.file_size)).where(local)).one()
-        total = db.scalar(select(func.sum(Photo.file_size))) or 0
+        total = db.scalar(select(func.sum(Photo.file_size + func.coalesce(Photo.preview_size, 0)))) or 0
         print(f"{count} local records, {size or 0} bytes to copy. All gallery records: {total} bytes.")
         if args.mode == "plan":
             return

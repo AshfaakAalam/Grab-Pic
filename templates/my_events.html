@@ -11,7 +11,7 @@
         {% for event in events %}
         <a class="event-card" href="/upload/{{ event.id }}">
             <div class="cover color-{{ loop.index0 % 3 + 1 }}">
-                {% if event.cover_id %}<img loading="lazy" src="/photos/{{ event.cover_id }}" alt="">
+                {% if event.cover_id %}<img loading="lazy" src="/photos/{{ event.cover_id }}?preview=true" alt="">
                 {% else %}{{ icon('album',48) }}{% endif %}
                 <span class="tag">{{ 'Owner' if event.is_owner else 'Member' }}</span>
             </div>

@@ -105,6 +105,7 @@ class Photo(TimestampMixin, Base):
     storage_key: Mapped[str] = mapped_column(String(512), unique=True)
     content_type: Mapped[str] = mapped_column(String(100))
     file_size: Mapped[int] = mapped_column(BigInteger)
+    preview_size: Mapped[int | None] = mapped_column(BigInteger)
     # Where this photo is in the face-scanning pipeline (see FACE_* constants).
     face_status: Mapped[str] = mapped_column(
         String(20), default=FACE_PENDING, server_default=FACE_PENDING

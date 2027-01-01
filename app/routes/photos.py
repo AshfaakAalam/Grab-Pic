@@ -27,6 +27,7 @@ from app.services.face_pipeline import index_photos
 from app.services.face_recognition import FaceAnalyzer
 from app.services.photo_cleanup import finish_cleanup
 from app.services.r2 import R2Storage
+from app.services.previews import preview_key
 from app.services.storage import LocalStorage, StorageError
 from app.services.uploads import InvalidUpload, clean_filename, validate_image
 from app.services.vector_store import VectorStore
@@ -178,6 +179,7 @@ def upload_photos(
 def event_photo(
     photo_id: Annotated[int, Path(gt=0, le=2_147_483_647)],
     download: bool = False,
+    preview: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     storage: LocalStorage = Depends(get_storage),
@@ -185,18 +187,20 @@ def event_photo(
     photo = db.scalar(select(Photo).join(Event).where(Photo.id == photo_id, event_access(user.id)))
     if photo is None:
         raise HTTPException(404, "Photo not found.")
-    if photo.storage_key.startswith("r2://"):
+    thumbnail = preview and not download and photo.preview_size is not None
+    key = preview_key(photo.storage_key) if thumbnail else photo.storage_key
+    if key.startswith("r2://"):
         if not isinstance(storage, R2Storage):
             raise HTTPException(503, "Photo storage unavailable.")
         try:
-            signed = storage.link(photo.storage_key, photo.original_filename if download else None)
+            signed = storage.link(key, photo.original_filename if download else None)
         except StorageError:
             raise HTTPException(503, "Photo storage unavailable.") from None
         return RedirectResponse(signed, status_code=307, headers={"Referrer-Policy": "no-referrer"})
-    path = storage.full_path(photo.storage_key)
+    path = storage.full_path(key)
     if not path.is_file():
         raise HTTPException(404, "Photo not found.")
-    return FileResponse(path, media_type=photo.content_type,
+    return FileResponse(path, media_type="image/webp" if thumbnail else photo.content_type,
                         filename=photo.original_filename if download else None)
 
 
@@ -227,6 +231,7 @@ def delete_photos(
         cleanup_keys.extend(k[len(prefix):] for k in keys if k.startswith(prefix))
     elif any(k.startswith("r2://") for k in keys):
         raise HTTPException(503, "Configure R2 before deleting remote photos.")
+    cleanup_keys.extend([preview_key(key) for key in cleanup_keys])
     batch = PhotoCleanup(storage_keys=cleanup_keys, face_ids=[str(face) for face in faces])
     db.add(batch)
     db.execute(delete(Photo).where(Photo.event_id == event.id, Photo.id.in_(ids)))

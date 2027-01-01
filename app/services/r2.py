@@ -7,8 +7,10 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from sqlalchemy import func, select
+
 from app.core.config import Settings
-from app.db.models import PendingUpload
+from app.db.models import PendingUpload, Photo
 from app.services.storage import LocalStorage, StorageError
 from app.services.uploads import CONTENT_TYPE_EXTENSIONS, InvalidUpload, detect_content_type
 
@@ -43,6 +45,18 @@ def storage_errors():
         raise StorageError(f"R2 operation failed ({code or type(exc).__name__})") from None
 
 
+def within_budget(db, additional: int, budget: int) -> bool:
+    # Serialize reservations in this database. This is an app guardrail,
+    # not an account-wide limit on Cloudflare storage or API requests.
+    db.execute(select(func.pg_advisory_xact_lock(732054203)))
+    # Use a single snapshot while an in-flight completion converts a
+    # reservation into a Photo row.
+    used = select(func.coalesce(func.sum(Photo.file_size + func.coalesce(Photo.preview_size, 0)), 0)).scalar_subquery()
+    reserved = select(func.coalesce(func.sum(PendingUpload.file_size), 0)).where(
+        PendingUpload.expires_at > func.now()).scalar_subquery()
+    return db.scalar(select(used + reserved)) + additional <= budget
+
+
 def incoming(ticket):
     return TEMP_PREFIX + str(ticket.id)
 
@@ -59,6 +73,7 @@ class R2Storage(LocalStorage):
         super().__init__(settings.upload_dir)
         if settings.storage_backend != "r2":
             raise ValueError("R2 is disabled")
+        self.budget_bytes = settings.r2_budget_bytes
         self.bucket = settings.r2_bucket
         self.prefix = f"r2://{self.bucket}/"
         self.client = client or client_for(settings.r2_account_id, settings.r2_access_key_id,

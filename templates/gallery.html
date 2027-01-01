@@ -2,8 +2,10 @@
 {% macro tile(photo, selectable=false, mine=false, score=none) %}
 <article class="tile" data-mine="{{ 'yes' if mine else 'no' }}">
     <a class="open-photo" href="/photos/{{ photo.id }}">
-        <img loading="lazy" decoding="async" src="/photos/{{ photo.id }}" alt="{{ photo.original_filename }}">
+        <img decoding="async" data-preview="/photos/{{ photo.id }}?preview=true" alt="{{ photo.original_filename }}">
+        <noscript><img loading="lazy" src="/photos/{{ photo.id }}?preview=true" alt="{{ photo.original_filename }}"></noscript>
     </a>
+    <button class="retry-preview" type="button" hidden>Retry preview</button>
     {% if selectable %}
     <label class="pick" hidden>
         <input form="delete-form" type="checkbox" name="photo_ids" value="{{ photo.id }}" aria-label="Select {{ photo.original_filename }}">

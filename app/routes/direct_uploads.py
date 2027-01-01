@@ -19,7 +19,7 @@ from app.dependencies import (
 from app.rate_limits import by_user
 from app.services.face_pipeline import index_photos
 from app.services.photo_cleanup import finish_cleanup
-from app.services.r2 import PUT_TTL, R2Storage, incoming
+from app.services.r2 import PUT_TTL, R2Storage, incoming, within_budget
 from app.services.storage import StorageError
 from app.services.uploads import ALLOWED_EXTENSIONS, CONTENT_TYPE_EXTENSIONS, InvalidUpload, clean_filename
 
@@ -48,15 +48,7 @@ def begin(data: UploadRequest, event: int = Depends(allowed_event),
     if (data.size > settings.max_upload_size_bytes or data.content_type not in CONTENT_TYPE_EXTENSIONS
             or PurePosixPath(name).suffix.lower() not in ALLOWED_EXTENSIONS):
         raise HTTPException(400, "Unsupported file type or size.")
-    # Serialize reservations in this database. This is an app guardrail,
-    # not an account-wide limit on Cloudflare storage or API requests.
-    db.execute(select(func.pg_advisory_xact_lock(732054203)))
-    # Use a single snapshot while an in-flight completion converts a
-    # reservation into a Photo row.
-    used = select(func.coalesce(func.sum(Photo.file_size), 0)).scalar_subquery()
-    reserved = select(func.coalesce(func.sum(PendingUpload.file_size), 0)).where(
-        PendingUpload.expires_at > func.now()).scalar_subquery()
-    if db.scalar(select(used + reserved)) + data.size > settings.r2_budget_bytes:
+    if not within_budget(db, data.size, settings.r2_budget_bytes):
         raise HTTPException(409, "This album server has reached its storage budget.")
     ticket = PendingUpload(id=uuid4(), user_id=user.id, event_id=event, bucket=storage.bucket,
                            original_filename=name, content_type=data.content_type, file_size=data.size,

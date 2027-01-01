@@ -284,6 +284,64 @@ all('[data-filter]').forEach(tab => tab.onclick = () => {
     if (select) select.hidden = !tiles().length;
 });
 
+// Acquire signed URLs only for nearby images with a free transfer slot.
+// A failed image does not hold up the queue or require reloading the page.
+function loadGalleryPreviews(images) {
+    const waiting = new Set();
+    let running = 0;
+    const observer = 'IntersectionObserver' in window
+        ? new IntersectionObserver(entries => {
+            for (const e of entries) {
+                if (e.isIntersecting) waiting.add(e.target);
+                else waiting.delete(e.target);
+            }
+            pump();
+        }, {rootMargin: '450px 0px'}) : null;
+
+    function pump() {
+        while (waiting.size && running < 3) {
+            const image = waiting.values().next().value;
+            waiting.delete(image);
+            observer?.unobserve(image);
+            running++;
+            const finish = ok => {
+                clearTimeout(timeout);
+                image.onload = image.onerror = null;
+                running--;
+                if (!ok) {
+                    image.removeAttribute('src');
+                    const tries = Number(image.dataset.tries || 0);
+                    if (tries < 2) {
+                        image.dataset.tries = String(tries + 1);
+                        setTimeout(() => schedule(image), 1500 * (tries + 1));
+                    } else {
+                        const button = one('.retry-preview', image.closest('.tile') || image.parentElement);
+                        if (button) {
+                            button.hidden = false;
+                            button.onclick = () => {
+                                button.hidden = true;
+                                image.dataset.tries = '0';
+                                schedule(image);
+                            };
+                        }
+                    }
+                }
+                pump();
+            };
+            const timeout = setTimeout(() => finish(false), 60000);
+            image.onload = () => finish(true);
+            image.onerror = () => finish(false);
+            image.src = image.dataset.preview;
+        }
+    }
+    function schedule(image) {
+        if (observer) observer.observe(image);
+        else { waiting.add(image); pump(); }
+    }
+    images.forEach(schedule);
+}
+loadGalleryPreviews(all('img[data-preview]'));
+
 const viewer = one('#viewer');
 if (viewer) {
     let current = 0;
@@ -292,7 +350,7 @@ if (viewer) {
         current = (index + items.length) % items.length;
         const tile = items[current];
         const image = one('img', tile);
-        one('#focused').src = image.src;
+        one('#focused').src = one('.open-photo', tile).href;
         one('#focused').alt = image.alt;
         one('#filename').textContent = image.alt;
         one('#position').textContent = (current + 1) + ' / ' + items.length;

@@ -15,6 +15,7 @@ from app.core.config import Settings
 from app.db.models import FACE_DONE, FACE_FAILED, Event, Photo, PhotoCleanup, PhotoFace
 from app.services.face_recognition import DetectedFace, FaceAnalyzer
 from app.services.photo_cleanup import finish_cleanup
+from app.services.previews import save_preview
 from app.services.storage import LocalStorage
 from app.services.vector_store import VectorStore
 
@@ -56,7 +57,22 @@ def _index_one(
     analyzer: FaceAnalyzer,
     store: VectorStore,
 ) -> None:
-    faces: list[DetectedFace] = analyzer.analyze(storage.read(photo.storage_key), album=True)
+    data = storage.read(photo.storage_key)
+    if photo.preview_size is None:
+        pid = photo.id
+        try:
+            save_preview(db, photo, storage, data)
+            # Release the budget lock before inference. Keep a good thumbnail even
+            # if the face model is unavailable or the photo contains no faces.
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            logger.warning("Preview skipped for photo %s (%s)", pid, type(exc).__name__)
+        # A deletion or a second worker may have won the lock in the meantime.
+        photo = db.get(Photo, pid, with_for_update=True, populate_existing=True)
+        if photo is None or photo.face_status == FACE_DONE:
+            return
+    faces: list[DetectedFace] = analyzer.analyze(data, album=True)
 
     # Re-indexing a photo must not leave duplicate faces behind.
     old_ids = [str(i) for i in db.scalars(

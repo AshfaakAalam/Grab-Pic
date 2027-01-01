@@ -1,5 +1,6 @@
 """Disposable PostgreSQL and Moto. Never read a production Cloudflare key."""
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -8,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import boto3
+from PIL import Image
 from botocore.config import Config
 from dotenv import dotenv_values
 from sqlalchemy import select
@@ -19,6 +21,7 @@ from app.main import app
 from app.r2_migrate import move_one, sweep
 from app.r2_setup import configure, origins, write_env
 from app.services.photo_cleanup import finish_cleanup
+from app.services.previews import preview_key, encode_preview
 from app.services.r2 import R2Storage, destination, incoming
 from app.services.storage import StorageError
 if __package__:
@@ -73,6 +76,68 @@ class R2Tests(unittest.TestCase):
         self.client.put_object(Bucket=self.bucket, Key=incoming(ticket), ContentType="image/png",
                                Body=data if data is not None else self.image[1])
         return ticket, f"{self.begin}/{ticket.id}/complete"
+
+    def test_private_preview_preserves_download_and_access(self):
+        out = BytesIO()
+        Image.new("RGB", (1200, 800), "teal").save(out, "PNG")
+        data = out.getvalue()
+        self.meta["size"] = len(data)
+        _, complete = self.prepare(self.owner, data)
+        guest, uid = self.join(self.issue())
+        with patch.object(self.remote, "read", wraps=self.remote.read) as reads:
+            pid = self.owner.post(complete).json()["photo_id"]
+            self.assertEqual(reads.call_count, 1)
+        photo = self.db.get(Photo, pid)
+        preview = self.remote.read(preview_key(photo.storage_key))
+        self.assertEqual(photo.preview_size, len(preview))
+        with Image.open(BytesIO(preview)) as img:
+            self.assertEqual(img.format, "WEBP")
+            self.assertEqual(img.width, 560)
+        self.assertEqual(self.remote.read(photo.storage_key), data)
+        url = f"/photos/{pid}?preview=true"
+        self.assertIn(url, guest.get(self.gallery).text)
+        self.assertIn(url, guest.get("/my-events").text)
+        self.assertIn(".preview.webp?", guest.get(url).headers["location"])
+        self.assertNotIn(".preview.webp", guest.get(url + "&download=true").headers["location"])
+        self.assertEqual(self.browser().get(url).status_code, 401)
+        self.owner.post(self.event + f"/members/{uid}/remove")
+        self.assertEqual(guest.get(url).status_code, 404)
+        self.cfg.r2_budget_bytes = len(data) * 2
+        self.assertEqual(self.owner.post(self.begin, json=self.meta).status_code, 409)
+        self.assertEqual(self.owner.post(self.delete, data={"photo_ids": pid}).status_code, 303)
+        self.assertEqual(self.client.list_objects_v2(Bucket=self.bucket)["KeyCount"], 0)
+
+    def test_preview_does_not_depend_on_face_scan(self):
+        out = BytesIO()
+        Image.new("RGB", (40, 60)).save(out, "PNG")
+        self.meta["size"] = len(out.getvalue())
+        _, complete = self.prepare(self.owner, out.getvalue())
+        self.analyzer.analyze.side_effect = RuntimeError("no detector")
+        with self.assertLogs("app.services.face_pipeline", "ERROR"):
+            pid = self.owner.post(complete).json()["photo_id"]
+        photo = self.db.get(Photo, pid)
+        self.assertEqual(photo.face_status, "failed")
+        self.assertGreater(photo.preview_size, 0)
+
+    def test_preview_failure_keeps_scan_and_original(self):
+        _, complete = self.prepare(self.owner)
+        with patch("app.services.face_pipeline.save_preview", side_effect=StorageError()):
+            pid = self.owner.post(complete).json()["photo_id"]
+        photo = self.db.get(Photo, pid)
+        self.assertIsNone(photo.preview_size)
+        self.assertEqual(photo.face_status, "done")
+        response = self.owner.get(f"/photos/{pid}?preview=true")
+        self.assertIn(".png?", response.headers["location"])
+
+    def test_preview_obeys_exif_and_strips_metadata(self):
+        out = BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[270] = "sensitive"
+        Image.new("RGB", (1000, 500)).save(out, "JPEG", exif=exif)
+        with Image.open(BytesIO(encode_preview(out.getvalue()))) as img:
+            self.assertEqual(img.size, (280, 560))
+            self.assertFalse(img.getexif())
 
     def test_member_upload_search_download_and_delete(self):
         guest, user = self.join(self.issue())
