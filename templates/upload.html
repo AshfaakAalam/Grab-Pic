@@ -3,7 +3,7 @@
 {% block title %}{{ event.name }} · GrabPic{% endblock %}
 {% block content %}
 <section class="page">
-    <a class="back" href="/my-events">{{ icon('back',17) }} My events</a>
+    <a class="back" href="/my-events">{{ icon('back',17) }} My Memories</a>
     <header class="page-head">
         <div><h1>{{ event.name }}</h1>
             <p>{{ event.created_at.strftime('%b %d, %Y') }} · {{ 'Owner' if is_owner else 'Member' }}</p>

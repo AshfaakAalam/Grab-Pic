@@ -1,47 +1,50 @@
-# Virtual environment
+# Virtual environments
 .venv/
 venv/
 env/
+.venv-bench/
 
-# Environment variables / secrets
+# Local secrets and configuration
 .env
+.env.*
+!.env.example
 
-# Python cache
+# Python caches, tests and build output
 __pycache__/
 *.py[cod]
-
-# Testing / coverage
 .pytest_cache/
 .coverage
 htmlcov/
-
-# IDE
-.vscode/
-.idea/
-
-# OS files
-.DS_Store
-
-# Uploaded images
-static/uploads/
-
-# Local databases
-*.db
-*.sqlite3
-/qdrant_data/
-
-# Logs
-*.log
-
-# Python build files
 build/
 dist/
 *.egg-info/
 
-# Optional isolated benchmark environment
-.venv-bench/
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
 
-# Locally downloaded update patches
-/GrabPic-R2.patch
-/optional-benchmarks.patch
-/GrabPic-retire-legacy.patch
+# User photos and local databases
+/static/uploads/*
+!/static/uploads/.gitkeep
+qdrant_data/
+*.db
+*.sqlite3
+
+# Local benchmarks and reports
+benchmarks/
+benchmark*.py
+grabpic-benchmark*.py
+grabpic-run-*/
+grabpic-quality.*
+grabpic-usage.*
+grabpic-resource-samples.csv
+grabpic-benchmark-chart.*
+grabpic-stats.py
+
+# Local notes, logs and backup files
+/README-dev.md
+/START-HERE.md
+*.patch
+*.bak
+*.log

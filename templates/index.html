@@ -2,11 +2,11 @@
 {% block content %}
 <section class="hero">
     <div class="intro">
-        <h1>One event.<br><em>Every angle.<svg viewBox="0 0 310 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 12Q122 -4 305 9Q141 2 75 13" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4"/></svg></em></h1>
+        <h1>One memory.<br><em>Every angle.<svg viewBox="0 0 310 16" preserveAspectRatio="none" aria-hidden="true"><path d="M3 12Q122 -4 305 9Q141 2 75 13" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="4"/></svg></em></h1>
         <p>Bring everyone’s photos together in one shared album. Invite friends, add your shots and find yourself with a selfie.</p>
         <div class="actions">
-            <a class="btn large" href="{{ '/create-event' if user else '/auth/register?create=1' }}">Create an event {{ icon('arrow') }}</a>
-            {% if user %}<a class="btn outline large" href="/my-events">My events</a>
+            <a class="btn large" href="{{ '/create-event' if user else '/auth/register?create=1' }}">Create a memory {{ icon('arrow') }}</a>
+            {% if user %}<a class="btn outline large" href="/my-events">My memories</a>
             {% else %}<a class="text-link" href="#how">How it works {{ icon('arrow',17) }}</a>{% endif %}
         </div>
     </div>

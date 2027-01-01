@@ -2,7 +2,7 @@
 {% block title %}{{ status_code }} · GrabPic{% endblock %}
 {% block content %}
 <section class="page narrow"><div class="panel">
-    <p class="kicker">Error {{ status_code }}</p><h1>{{ {410: 'Link unavailable', 429: 'Please slow down', 503: 'Temporarily unavailable'}.get(status_code, 'Something went wrong') }}</h1>
+    <p class="kicker">Error {{ status_code }}</p><h1>{{ {410: 'Link unavailable', 429: 'Too Many Requests', 503: 'Temporarily unavailable'}.get(status_code, 'Something went wrong') }}</h1>
     <p class="subtitle">{{ message }}</p>
     {% if retry_after %}<p role="status" data-retry-after="{{ retry_after }}">Try again in {{ retry_after }} seconds.</p>{% endif %}
     <a class="btn" href="/">Back to home</a>

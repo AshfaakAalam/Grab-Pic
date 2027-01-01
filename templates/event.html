@@ -1,19 +1,21 @@
+<!-- changing the name from 'event' to 'memory' -->
+ 
 {% extends "base.html" %}
-{% block title %}Create an event · GrabPic{% endblock %}
+{% block title %}Create a memory · GrabPic{% endblock %}
 {% block content %}
 <section class="page narrow">
-    <a class="back" href="/my-events">{{ icon('back',17) }} My events</a>
+    <a class="back" href="/my-events">{{ icon('back',17) }} My Memories</a>
     <div class="panel">
         <span class="stamp color-2">{{ icon('album',29) }}</span>
-        <h1>Create an event</h1>
+        <h1>Create new memory</h1>
         <p class="subtitle">Only you can see this album until you invite people.</p>
         <form method="post">
             <div class="field">
-                <label for="event_name">Event name</label>
+                <label for="event_name">Memory name</label>
                 <input type="text" id="event_name" name="event_name" value="{{ event_name or '' }}"
                        placeholder="e.g. Goa weekend" maxlength="100" required autofocus>
             </div>
-            <button type="submit" class="btn">Create event {{ icon('arrow') }}</button>
+            <button type="submit" class="btn">Create memory {{ icon('arrow') }}</button>
         </form>
     </div>
 </section>
