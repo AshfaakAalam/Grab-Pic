@@ -1,3 +1,6 @@
+<!-- changing the name from 'event' to 'memory' -->
+
+
 {% from 'icons.html' import icon %}
 {% set user = request.state.user|default(none) %}
 {% set route = request.url.path %}
@@ -18,8 +21,8 @@
         <a class="brand" href="/"><img src="/ui/mark.svg" width="42" height="42" alt="">GrabPic</a>
         <nav aria-label="Main">
             {% if user %}
-                <a class="nav-link" href="/my-events">My events</a>
-                <a class="btn compact nav-create" href="/create-event">{{ icon('plus',17) }} Create event</a>
+                <a class="nav-link" href="/my-events">My Memories</a>
+                <a class="btn compact nav-create" href="/create-event">{{ icon('plus',17) }} Create new memory</a>
                 <details class="profile">
                     <summary aria-label="Account menu">{{ user.email[0]|upper }}</summary>
                     <div><small>Signed in as</small><strong>{{ user.email }}</strong>
@@ -39,6 +42,5 @@
     {% for error in errors or [] %}<div role="alert" class="message error">{{ error }}</div>{% endfor %}
     {% block content %}{% endblock %}
 </main>
-<footer class="wrap"><span>© GrabPic</span><span>{{ icon('lock',15) }} Private by invitation</span></footer>
 </body>
 </html>

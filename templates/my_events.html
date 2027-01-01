@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}My events · GrabPic{% endblock %}
+{% block title %}My Memories · GrabPic{% endblock %}
 {% block content %}
 <section class="page">
     <header class="page-head">
-        <div><h1>My events</h1><p>Albums you’ve created and joined.</p></div>
-        {% if events %}<a class="btn" href="/create-event">{{ icon('plus') }} New event</a>{% endif %}
+        <div><h1>My Memories</h1><p>Albums you’ve created and joined.</p></div>
+        {% if events %}<a class="btn" href="/create-event">{{ icon('plus') }} New memory</a>{% endif %}
     </header>
     {% if events %}
     <div class="event-grid">
